@@ -6,7 +6,8 @@ Ce chapitre fait le point, à notre connaissance, sur les travaux utiles à la p
 Une molécule peut être représentée de plusieurs façons~: par une chaîne de caractères (code SMILES), par des descripteurs physico-chimiques ou des empreintes moléculaires (\emph{fingerprints}) calculés par des logiciels de chimie, par un graphe dont les sommets sont les atomes et les arêtes les liaisons, ou par la géométrie 3D de l'une de ses conformations.
 Les modèles d'apprentissage profond récents opèrent principalement sur les deux dernières représentations.
 
-Nous avons retenu trois familles de travaux~:
+Le chapitre commence par présenter les données sources, le jeu GS-LF (section~\ref{sec:EAGSLF}), puis les critères d'évaluation d'un classifieur multi-label (section~\ref{sec:EACriteres}), qui servent de cadre à la comparaison des travaux.
+Nous avons ensuite retenu trois familles de travaux~:
 \begin{itemize}
    \item les GNN de référence en olfaction, QSOR, POM et sa réimplémentation ouverte OpenPOM, qui définissent l'état de l'art sur le jeu GS-LF et que le sujet désigne comme \emph{baselines} (section~\ref{sec:EAPom})~;
    \item le transformeur de graphes 3D Uni-Mol et sa seconde version Uni-Mol2, cœur du sujet (section~\ref{sec:EAUniMol})~;
@@ -16,6 +17,156 @@ Nous avons retenu trois familles de travaux~:
 D'autres transformeurs de graphes appliqués à l'olfaction ou aux propriétés moléculaires ont été identifiés, notamment GraphNOSE \cite{Sharma-2026} et une représentation à double graphe \cite{Zhang-2026}.
 Leur étude détaillée est prévue en phase~II.
 Les notions générales d'apprentissage profond (perceptron multicouche, rétropropagation, mécanisme d'attention \cite{Vaswani-2017}) sont supposées connues du lecteur.
+
+Tout au long du rapport, une même molécule sert d'exemple~: le \emph{linalol}, un alcool terpénique présent dans la lavande, la coriandre ou le bois de rose.
+Elle est assez petite pour être représentée en entier, assez flexible pour illustrer la notion de conformation, et possède un centre stéréogène, ce qui illustre les limites des représentations étudiées.
+
+%--------------------------------------------------------------------------------
+
+\section{Les données sources~: le jeu GS-LF}
+\label{sec:EAGSLF}
+
+\subsection{Origine}
+
+GS-LF (\emph{GoodScents -- Leffingwell}) réunit les molécules de deux catalogues professionnels d'ingrédients odorants~: celui de The Good Scents Company, un répertoire en ligne d'ingrédients pour les arômes et les parfums, et la base de Leffingwell \& Associates.
+Dans ces catalogues, chaque molécule est décrite par une liste de mots choisis par des professionnels de la parfumerie et des arômes.
+Pour POM \cite{Lee-2023}, les deux sources ont été fusionnées, leurs vocabulaires harmonisés, et les descripteurs trop rares écartés.
+La version que nous utilisons est celle distribuée par OpenPOM~: 4\,983 molécules et 138 descripteurs.
+
+\subsection{Contenu}
+
+Le fichier contient une ligne par molécule et trois types de colonnes~:
+\begin{itemize}
+   \item \texttt{nonStereoSMILES}~: la structure de la molécule, au format SMILES \emph{sans} information stéréochimique~;
+   \item \texttt{descriptors}~: la liste des descripteurs sous forme de texte~;
+   \item 138 colonnes binaires, une par descripteur, valant 1 si le descripteur est attribué à la molécule.
+\end{itemize}
+Le linalol (figure~\ref{fig:Linalol2D}) correspond par exemple à la ligne
+\begin{center}
+   \small
+   \texttt{C=CC(C)(O)CCC=C(C)C}~;~\emph{citrus, floral, fresh, green, lavender, natural, rose, sweet, woody}
+\end{center}
+soit 9 descripteurs à 1 et 129 à 0.
+
+\begin{figure}[tbp]
+   \centering
+   \includegraphics[width=0.85\columnwidth]{Images/linalol_2d.png}
+   \caption{Le linalol, fil conducteur du rapport~: ses 11 atomes lourds numérotés, et son centre stéréogène (atome~2) mis en évidence}
+   \label{fig:Linalol2D}
+\end{figure}
+
+\subsection{Caractéristiques}
+
+\paragraph{Un fort déséquilibre.}
+Une molécule porte en moyenne 4,9 descripteurs sur 138.
+La fréquence des descripteurs suit une longue traîne (figure~\ref{fig:Frequences})~: \emph{fruity} est attribué à 1\,902 molécules, \emph{chamomile} à 31 seulement~; la médiane est de 91 molécules, et 76 descripteurs sur 138 en comptent moins de 100.
+Le descripteur \emph{odorless}, attribué à 200 molécules, désigne les molécules jugées inodores.
+
+\begin{figure}[tbp]
+   \centering
+   \includegraphics[width=\columnwidth]{Images/gslf_frequences.png}
+   \caption{Nombre de molécules par descripteur dans GS-LF, en échelle logarithmique~; en rouge, les 9 descripteurs du linalol}
+   \label{fig:Frequences}
+\end{figure}
+
+\paragraph{Des annotations bruitées et incomplètes.}
+Les descripteurs traduisent une perception humaine, variable d'une personne à l'autre, et proviennent de deux catalogues aux pratiques différentes.
+Surtout, l'absence d'un descripteur ne signifie pas que l'odeur est absente, mais seulement qu'elle n'a pas été mentionnée~: les <<~négatifs~>> sont en partie de faux négatifs.
+
+\paragraph{Une stéréochimie perdue.}
+Les SMILES de GS-LF ne décrivent pas la configuration des centres stéréogènes.
+Le linalol possède deux énantiomères, notés (R) et (S), images l'une de l'autre dans un miroir, décrits comme ayant des nuances olfactives différentes \acompleter{référence}.
+GS-LF ne contient qu'une ligne pour les deux~: aucun modèle entraîné sur ces données ne peut apprendre ce qui les distingue.
+
+\paragraph{Conséquences pour l'apprentissage.}
+Ces caractéristiques orientent nos choix~: une fonction de perte et des seuils adaptés au déséquilibre, des métriques qui donnent leur poids aux descripteurs rares, et un découpage des données qui préserve la fréquence de chaque descripteur.
+
+%--------------------------------------------------------------------------------
+
+\section{Critères d'évaluation}
+\label{sec:EACriteres}
+
+\subsection{En classification binaire}
+
+Pour un descripteur donné, le modèle produit une probabilité~$\hat{p}$, transformée en décision par un seuil~$\tau$~: le descripteur est prédit si $\hat{p} \geq \tau$.
+En comparant ces décisions à la vérité, on compte les vrais positifs (VP), faux positifs (FP), faux négatifs (FN) et vrais négatifs (VN), dont on déduit~:
+\begin{equation}
+   \label{eq:PrecisionRappel}
+   P = \frac{\mathrm{VP}}{\mathrm{VP} + \mathrm{FP}}, \quad
+   R = \frac{\mathrm{VP}}{\mathrm{VP} + \mathrm{FN}}, \quad
+   \mathrm{F1} = \frac{2 P R}{P + R}
+\end{equation}
+La précision~$P$ mesure la fiabilité des prédictions positives, le rappel~$R$ la part des vrais positifs retrouvés, et le F1 leur moyenne harmonique.
+Ces trois mesures dépendent du seuil~$\tau$.
+
+Deux mesures n'en dépendent pas, car elles évaluent le \emph{classement} des molécules par probabilité décroissante~:
+\begin{itemize}
+   \item l'\textbf{AUROC}, aire sous la courbe ROC (taux de vrais positifs en fonction du taux de faux positifs), est la probabilité qu'une molécule positive reçoive une probabilité plus élevée qu'une molécule négative~; elle vaut 0,5 pour un classement aléatoire et 1 pour un classement parfait~;
+   \item l'\textbf{AUPRC}, aire sous la courbe précision-rappel, résume la précision obtenue à chaque niveau de rappel~; pour un classement aléatoire, elle vaut la proportion de positifs.
+\end{itemize}
+En cas de fort déséquilibre, l'AUROC peut être flatteuse~: les nombreux négatifs faciles suffisent à la rendre élevée.
+L'AUPRC, centrée sur les positifs, est plus exigeante.
+
+\subsection{Ce qui change en multi-label}
+
+En multi-label, la prédiction pour une molécule est un vecteur de 138 décisions, et la question devient~: comment agréger les erreurs sur l'ensemble des molécules \emph{et} des descripteurs~?
+
+\paragraph{Mesures par molécule.}
+L'\emph{exactitude stricte} ne compte une molécule comme correcte que si ses 138 décisions le sont toutes~: elle est presque toujours nulle sur ce problème.
+La \emph{perte de Hamming}, proportion de décisions erronées, est à l'inverse trompeuse~: un modèle qui ne prédit jamais aucun descripteur ne se trompe que sur 4,9 décisions sur 138 en moyenne, soit une exactitude apparente de 96,5~\%.
+
+\paragraph{Moyennes des mesures par descripteur.}
+Les mesures de la section précédente sont calculées pour chaque descripteur, puis agrégées de deux façons~:
+\begin{itemize}
+   \item la moyenne \textbf{macro} calcule la mesure pour chaque descripteur, puis en fait la moyenne~: chaque descripteur pèse autant, qu'il soit rare ou fréquent~;
+   \item la moyenne \textbf{micro} cumule les VP, FP et FN de tous les descripteurs avant de calculer la mesure~: les descripteurs fréquents dominent.
+\end{itemize}
+Sur un problème aussi déséquilibré, les deux moyennes diffèrent fortement~: le F1 micro est nettement plus élevé que le F1 macro, car les descripteurs fréquents sont les mieux prédits.
+L'AUROC et l'AUPRC macro ne sont définies que pour les descripteurs ayant au moins un positif et un négatif dans l'ensemble évalué.
+
+\paragraph{Le choix des seuils.}
+En binaire, un seuil de 0,5 est un choix naturel.
+En multi-label déséquilibré, il est inadapté~: un descripteur présent dans 1~\% des molécules reçoit rarement une probabilité supérieure à 0,5.
+On peut choisir un seuil global, commun à tous les descripteurs, ou un seuil par descripteur~; dans les deux cas, il doit être choisi sur d'autres données que celles de l'évaluation, sous peine de surestimer les performances.
+
+\paragraph{Exemple.}
+Supposons qu'un modèle prédise 7 descripteurs pour le linalol, dont 5 parmi ses 9 descripteurs réels.
+Il commet alors 2 faux positifs et 4 faux négatifs~: sa précision est de $5/7 \approx 0{,}71$, son rappel de $5/9 \approx 0{,}56$, et son F1 sur cette molécule de $2 \times 5 / (7 + 9) \approx 0{,}63$.
+Sa perte de Hamming n'est que de $6/138 \approx 4{,}3$~\%, alors que l'exactitude stricte est nulle.
+Pour la moyenne macro, ces erreurs se répartissent sur les descripteurs concernés~: les 4 faux négatifs pèsent sur le rappel de 4 descripteurs différents, dont certains sont rares.
+
+\begin{table}[tbp]
+   \centering
+   \small
+   \begin{adjustbox}{max width=\columnwidth}
+   \begin{tabular}{|l||c|c|c|}
+      \hline
+      Mesure & Seuil requis & Sensible aux rares & Usage \\
+      \hline
+      \hline
+      Exactitude stricte & oui & -- & trop sévère \\
+      \hline
+      Perte de Hamming & oui & non & trompeuse \\
+      \hline
+      F1 micro & oui & peu & complément \\
+      \hline
+      F1 macro & oui & oui & \textbf{référence} \\
+      \hline
+      AUROC macro & non & oui & \textbf{référence} \\
+      \hline
+      AUPRC macro & non & oui & complément \\
+      \hline
+   \end{tabular}
+   \end{adjustbox}
+   \caption{Critères d'évaluation en multi-label}
+   \label{tab:Criteres}
+\end{table}
+
+\paragraph{Le choix de la littérature.}
+Les travaux de référence \cite{SanchezLengeling-2019, Lee-2023, Han-2026} retiennent l'AUROC et le F1 en moyenne macro, complétés par l'AUPRC, la précision et le rappel macro (tableau~\ref{tab:Criteres}).
+Ces mesures donnent leur poids aux descripteurs rares et séparent la qualité du classement (AUROC, AUPRC) de celle des décisions (F1).
+Nous adoptons les mêmes critères.
+Une comparaison n'est toutefois valide que si le protocole est lui aussi identique~: mêmes données de test, même règle de choix des seuils, même sélection des modèles (section~\ref{sec:EAHan}).
 
 %--------------------------------------------------------------------------------
 
@@ -42,12 +193,12 @@ OpenPOM fournit le jeu GS-LF nettoyé (4\,983 molécules, 138 descripteurs), un 
 C'est aujourd'hui le point de comparaison reproductible de référence pour la tâche.
 Ses performances sur le test de GS-LF, mesurées par \cite{Han-2026}, sont rapportées dans le tableau~\ref{tab:ResultatsLitterature}.
 
-\begin{figure}
+\begin{figure*}[tbp]
    \centering
-   \placeholder{schema: GNN par propagation de messages -- molécule en graphe, agrégation des voisins sur K couches, lecture globale, MLP, 138 sorties~; mettre en évidence le voisinage limité à K liaisons}
+   \includegraphics[width=0.8\textwidth]{Images/gnn_schema.png}
    \caption{Principe d'un GNN par propagation de messages appliqué à une molécule}
    \label{fig:GNN}
-\end{figure}
+\end{figure*}
 
 \subsection{Analyse}
 
@@ -91,12 +242,12 @@ L'architecture devient un transformeur <<~à deux pistes~>> qui met à jour conj
 Les paires combinent désormais la géométrie (distances encodées par noyaux gaussiens) et la topologie (type de liaison et plus court chemin dans le graphe).
 Les auteurs établissent une loi d'échelle~: la perte de validation décroît en loi de puissance avec la taille du modèle, la quantité de données et le calcul, et les performances sur les tâches en aval progressent avec la taille.
 
-\begin{figure}
+\begin{figure*}[tbp]
    \centering
-   \placeholder{schema: architecture Uni-Mol -- atomes + [CLS] en tokens, distances en noyaux gaussiens, représentation de paires utilisée comme biais d'attention, 15 couches, sortie [CLS] de dimension 512}
+   \includegraphics[width=0.75\textwidth]{Images/archi_unimol.png}
    \caption{Architecture du transformeur Uni-Mol (d'après \cite{Zhou-2023})}
    \label{fig:UniMol}
-\end{figure}
+\end{figure*}
 
 \subsection{Analyse}
 
@@ -118,6 +269,15 @@ La génération peut aussi échouer~: c'est le cas de 6 molécules de GS-LF.
 \paragraph{Invariance par réflexion.}
 Une matrice de distances est inchangée par une symétrie miroir.
 Deux énantiomères ont donc exactement les mêmes distances interatomiques~: Uni-Mol ne peut pas les distinguer.
+La figure~\ref{fig:Enantiomeres} l'illustre sur le linalol~: en construisant l'image miroir d'une de ses conformations, on passe de l'énantiomère (S) à l'énantiomère (R), et l'écart maximal entre les deux matrices de distances est exactement nul.
+
+\begin{figure}[tbp]
+   \centering
+   \includegraphics[width=\columnwidth]{Images/linalol_enantiomeres.png}
+   \caption{Une conformation du (S)-linalol et son image miroir, le (R)-linalol~: les deux matrices de distances sont identiques, donc Uni-Mol leur attribue la même représentation (oxygène en rouge, hydrogènes en gris clair)}
+   \label{fig:Enantiomeres}
+\end{figure}
+
 Il ne distingue que les stéréoisomères dont les distances diffèrent, comme les diastéréoisomères.
 Uni-Mol2 utilise les mêmes distances, complétées par des informations topologiques~: il semble partager cette limite, ce qui reste à vérifier expérimentalement.
 
@@ -151,7 +311,7 @@ Les auteurs évaluent ensuite le modèle, sans nouvel entraînement, sur d'autre
 Sur les énantiomères, OpenPOM donne des prédictions strictement identiques aux deux molécules de chaque paire, tandis qu'Uni-Mol2 les différencie~; mais il n'attribue la bonne odeur au bon énantiomère que dans 19 cas sur 34, à peine mieux que le hasard.
 Enfin, l'analyse des erreurs montre que les descripteurs confondus par le modèle sont ceux qui apparaissent souvent ensemble, ce qui conduit les auteurs à suggérer de modéliser conjointement molécules et descripteurs.
 
-\begin{table}
+\begin{table}[tbp]
    \centering
    \begin{adjustbox}{max width=\linewidth}
    \begin{tabular}{|l||c|c|c|c|c|}
@@ -171,12 +331,12 @@ Enfin, l'analyse des erreurs montre que les descripteurs confondus par le modèl
    \label{tab:ResultatsLitterature}
 \end{table}
 
-\begin{figure}
+\begin{figure*}[tbp]
    \centering
-   \placeholder{schema: protocole d'évaluation de Han et al. -- GS-LF, découpage 80/20 stratifié, validation croisée 5 plis, prédictions hors pli, seuils par descripteur, moyenne des modèles sur le test, bootstrap}
+   \includegraphics[width=0.9\textwidth]{Images/protocol_han_et_al.png}
    \caption{Protocole d'évaluation de \cite{Han-2026}, repris de POM}
    \label{fig:ProtocoleHan}
-\end{figure}
+\end{figure*}
 
 \subsection{Analyse}
 
@@ -201,10 +361,10 @@ Enfin, GS-LF ne contenant aucune information stéréochimique, le modèle n'a ja
 
 Le tableau~\ref{tab:Comparatif} résume les avantages et inconvénients de chaque famille de travaux, et le tableau~\ref{tab:ComparatifAlternatif} les compare selon les critères qui comptent pour notre problème.
 
-\begin{table}
+\begin{table*}[tbp]
    \centering
    \begin{adjustbox}{max width=\linewidth}
-   \begin{tabular}{|l||p{0.36\linewidth}|p{0.36\linewidth}|}
+   \begin{tabular}{|l||>{\raggedright\arraybackslash}p{0.4\textwidth}|>{\raggedright\arraybackslash}p{0.4\textwidth}|}
       \hline
       Proposition & Avantages & Inconvénients \\
       \hline
@@ -221,9 +381,9 @@ Le tableau~\ref{tab:Comparatif} résume les avantages et inconvénients de chaqu
    \end{adjustbox}
    \caption{Tableau comparatif des propositions étudiées}
    \label{tab:Comparatif}
-\end{table}
+\end{table*}
 
-\begin{table*}
+\begin{table*}[tbp]
    \centering
    \begin{adjustbox}{max width=\linewidth}
    \begin{tabular}{|l||c|c|c|c|}

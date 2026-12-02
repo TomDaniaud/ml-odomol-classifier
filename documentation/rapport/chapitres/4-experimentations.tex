@@ -13,7 +13,7 @@ Le tableau~\ref{tab:Outils} récapitule les outils utilisés.
 Le code est écrit en Python et organisé selon un modèle de projet associant PyTorch Lightning, qui structure l'apprentissage (boucles d'entraînement et de validation, points de sauvegarde, précision numérique), et Hydra, qui compose la configuration à partir de fichiers YAML.
 Chaque expérience est ainsi décrite par un unique fichier de configuration, qui ne contient que ses écarts à la configuration par défaut~; cela rend les expériences reproductibles et faciles à comparer.
 
-\begin{table}
+\begin{table}[tbp]
    \centering
    \begin{adjustbox}{max width=\linewidth}
    \begin{tabular}{|l||p{0.62\linewidth}|}
@@ -47,83 +47,183 @@ Les expériences ont été exécutées sur deux types de machines~: un ordinateu
 
 %--------------------------------------------------------------------------------
 
-\section{Développement et algorithmes implémentés}
+\section{Prétraitement des molécules}
+\label{sec:Pretraitement}
+
+Cette section décrit le passage d'une ligne de GS-LF à l'entrée d'Uni-Mol~: la génération des conformations, puis leur encodage.
+Chaque étape est illustrée sur le linalol (figure~\ref{fig:Linalol2D}).
+
+\subsection{Qu'est-ce qu'une conformation~?}
+
+Le code SMILES décrit la \emph{topologie} d'une molécule~: quels atomes sont liés à quels autres.
+Il ne dit rien de sa forme dans l'espace.
+Or une même molécule peut adopter de nombreuses formes~: autour de chaque liaison simple, les deux parties de la molécule peuvent tourner l'une par rapport à l'autre sans rompre de liaison.
+Chacune de ces formes est une \emph{conformation}~; elle est décrite par les coordonnées 3D de tous les atomes, hydrogènes compris.
+
+Toutes les conformations ne se valent pas~: certaines rapprochent trop des atomes qui se repoussent, d'autres placent les groupes de façon favorable.
+À chaque conformation est associée une \emph{énergie}, et la molécule passe la majeure partie de son temps dans les conformations de basse énergie.
+Une molécule rigide (par exemple un cycle aromatique) n'en possède pratiquement qu'une~; une chaîne flexible en possède beaucoup.
+
+Le linalol est une molécule flexible~: il possède 4 liaisons simples rotatives, celle qui relie le groupe vinyle au centre stéréogène (atomes~1--2) et les trois liaisons de la chaîne qui relie ce centre à la double liaison (atomes~2--5, 5--6 et 6--7).
+La figure~\ref{fig:Conformations}c superpose 15 de ses conformations~: les rotations autour de ces liaisons suffisent à produire des formes nettement différentes.
+
+\subsection{Génération des conformations}
+
+\subsubsection{L'algorithme ETKDG}
+
+Les conformations sont générées par l'algorithme ETKDG de RDKit, dans sa version~3 \cite{Riniker-2015, Wang-2020}.
+Il repose sur la \emph{géométrie des distances}~: plutôt que de placer les atomes un à un, il raisonne sur les distances entre toutes les paires d'atomes.
+\begin{enumerate}
+   \item \textbf{Bornes de distances.} À partir de la topologie, on calcule pour chaque paire d'atomes une distance minimale et maximale~: la longueur de liaison pour deux atomes liés, une distance déduite des angles de liaison pour deux atomes séparés par un troisième, et la somme des rayons de van der Waals comme borne inférieure pour les atomes éloignés.
+   \item \textbf{Tirage.} Une distance est tirée au hasard entre ces bornes pour chaque paire~; c'est ce tirage qui produit des conformations différentes à chaque essai.
+   \item \textbf{Plongement.} On cherche des coordonnées 3D qui respectent au mieux ces distances, par une décomposition en valeurs propres de la matrice des distances.
+   \item \textbf{Correction.} Les coordonnées sont ajustées pour satisfaire les bornes, la planéité attendue de certains groupes et, si elle est spécifiée, la configuration des centres stéréogènes.
+\end{enumerate}
+Le préfixe <<~ET~>> (\emph{Experimental Torsions}) désigne des préférences d'angles de torsion apprises sur des structures cristallographiques, et <<~KDG~>> (\emph{Knowledge-based Distance Geometry}) des connaissances chimiques simples, comme la planéité des cycles aromatiques ou la linéarité des triples liaisons.
+Ces ajouts rendent les géométries obtenues plus réalistes que celles d'une géométrie des distances pure.
+
+\subsubsection{Diversité et relaxation}
+
+Nous demandons jusqu'à 15 conformations par molécule.
+Après chaque génération, une conformation trop proche d'une conformation déjà retenue est écartée~: après superposition, l'écart quadratique moyen (RMSD) entre leurs positions atomiques doit dépasser 0,25~\AA.
+Les conformations retenues sont ensuite \emph{relaxées} par le champ de force MMFF94 \cite{Halgren-1996}~: un modèle d'énergie qui somme des termes de liaisons, d'angles, de torsions, de van der Waals et d'électrostatique, et dont la minimisation (au plus 200 itérations) rapproche chaque conformation du minimum d'énergie local le plus proche.
+Un tiers des géométries brutes est conservé en plus des géométries relaxées~; seules ces dernières sont utilisées pour l'entraînement.
+L'ensemble est résumé par l'algorithme~\ref{alg:Conformeres}.
+
+\paragraph{Sur le linalol.}
+Les 15 conformations demandées sont obtenues, avec des énergies MMFF94 comprises entre 15,9 et 21,0~kcal/mol~; on stocke 5 géométries brutes et 15 géométries relaxées (figure~\ref{fig:Conformations}).
+Comme le SMILES ne précise pas la configuration du centre stéréogène, ETKDG la choisit au hasard pour chaque conformation~: 11 conformations correspondent au (S)-linalol et 4 au (R)-linalol.
+Cela n'a pas d'incidence pour Uni-Mol, qui ne distingue pas les deux (section~\ref{sec:EAUniMol}), mais devra être corrigé si l'on veut un jour exploiter la stéréochimie.
+
+\paragraph{Sur GS-LF.}
+Sur les 4\,983 molécules, 4\,977 ont pu être traitées~; la génération a échoué pour 6 molécules, qui sont exclues de l'apprentissage.
+On obtient 71\,435 conformations, entre 2 et 20 par molécule (14,4 en moyenne), pour des molécules de 1 à 184 atomes, hydrogènes compris.
+
+\begin{figure*}[tbp]
+   \centering
+   \includegraphics[width=0.95\textwidth]{Images/linalol_conformations.png}
+   \caption{Conformations du linalol générées par notre chaîne~: (a)~une géométrie ETKDG brute, (b)~la même après relaxation MMFF94, (c)~les 15 conformations relaxées superposées (atomes lourds seulement)~; oxygène en rouge, hydrogènes en gris clair, doubles liaisons en trait épais}
+   \label{fig:Conformations}
+\end{figure*}
+
+\begin{algorithm}[tbp]
+   \caption{Génération hors ligne des conformations}
+   \label{alg:Conformeres}
+   \begin{algorithmic}[1]
+      \REQUIRE molécules $\{(s_i, \mathbf{y}_i)\}$, $K_{\max} = 15$, $\delta = 0{,}25$~\AA
+      \ENSURE atomes et conformations de chaque molécule
+      \FORALL{molécule $(s_i, \mathbf{y}_i)$}
+         \STATE $m \leftarrow$ graphe de $s_i$, avec hydrogènes
+         \STATE $\mathcal{C} \leftarrow$ ETKDGv3$(m, K_{\max})$, élagage RMSD $< \delta$
+         \IF{$\mathcal{C} = \emptyset$}
+            \STATE $\mathcal{C} \leftarrow$ ETKDGv3 depuis des coordonnées aléatoires
+         \ENDIF
+         \IF{$\mathcal{C} = \emptyset$}
+            \STATE noter l'échec~; passer à la suivante
+         \ENDIF
+         \STATE $\mathcal{C}_{\mathrm{brut}} \leftarrow$ premier tiers de $\mathcal{C}$
+         \STATE $\mathcal{C}_{\mathrm{relax}} \leftarrow$ MMFF94$(\mathcal{C})$ \COMMENT{200 itérations}
+         \STATE sauver $(m, \mathcal{C}_{\mathrm{brut}} \cup \mathcal{C}_{\mathrm{relax}}, \mathbf{y}_i)$
+      \ENDFOR
+   \end{algorithmic}
+\end{algorithm}
+
+\subsection{Encodage au format Uni-Mol}
+
+À chaque fois qu'une molécule est présentée au modèle, le module de données transforme une de ses conformations en quatre tenseurs (algorithme~\ref{alg:Exemple}).
+Nous détaillons chacun sur une conformation du linalol.
+
+\paragraph{1. Tokens.}
+Chaque atome est remplacé par son indice dans le dictionnaire d'Uni-Mol, qui compte 31 entrées~: 5 tokens spéciaux (\texttt{[CLS]}~=~0, \texttt{[UNK]}~=~1, \texttt{[PAD]}~=~2, \texttt{[SEP]}~=~3, \texttt{[MASK]}~=~30) et 26 éléments chimiques (C~=~4, O~=~6, H~=~8, etc.).
+La séquence est encadrée par \texttt{[CLS]}, dont la sortie résumera la molécule, et \texttt{[SEP]}, qui marque la fin.
+Pour le linalol (10 carbones, 1 oxygène, 18 hydrogènes), on obtient une séquence de 31 tokens~:
+\begin{center}
+   \small
+   $(\underbrace{0}_{\texttt{[CLS]}},\ 4, 4, 4, 4, \underbrace{6}_{\mathrm{O}}, 4, 4, 4, 4, 4, 4,\ \underbrace{8, \ldots, 8}_{18~\mathrm{H}},\ \underbrace{3}_{\texttt{[SEP]}})$
+\end{center}
+
+\paragraph{2. Coordonnées.}
+Les coordonnées de la conformation sont centrées sur leur barycentre, et les deux tokens spéciaux sont placés à l'origine, donc au centre de la molécule.
+La distance entre \texttt{[CLS]} et un atome mesure ainsi l'éloignement de cet atome par rapport au centre~: entre 0,9 et 4,9~\AA{} pour le linalol.
+
+\paragraph{3. Matrice des distances.}
+On calcule la distance euclidienne entre toutes les paires de tokens, soit une matrice $31 \times 31$ pour le linalol (figure~\ref{fig:Distances}).
+C'est la seule information géométrique transmise au modèle, ce qui le rend insensible aux rotations, aux translations et aux réflexions de la molécule.
+
+\begin{figure}[tbp]
+   \centering
+   \includegraphics[width=\columnwidth]{Images/linalol_distances.png}
+   \caption{Matrice des distances d'une conformation du linalol, telle que transmise à Uni-Mol~: 31 tokens, dont \texttt{[CLS]} et \texttt{[SEP]} placés au centre de la molécule}
+   \label{fig:Distances}
+\end{figure}
+
+\paragraph{4. Types de paires.}
+Chaque paire de tokens reçoit un type $e_{kl} = t_k \times 31 + t_l$, qui identifie les deux éléments chimiques concernés.
+Pour la paire formée du carbone~2 et de l'oxygène du linalol, $e = 4 \times 31 + 6 = 130$.
+Ce type sélectionne les paramètres $a_e$ et $b_e$ de l'équation~\eqref{eq:Gaussiennes}~: une même distance n'est pas interprétée de la même façon entre deux carbones qu'entre un carbone et un oxygène.
+Ce calcul suppose un dictionnaire de 31 entrées exactement~; nous verrons que cela a été une source d'erreur (section~\ref{sec:Contraintes}).
+
+\paragraph{5. Encodage des distances.}
+Dans le modèle, chaque distance est ensuite projetée sur 128 noyaux gaussiens (équation~\eqref{eq:Gaussiennes}), ce qui produit pour chaque paire un vecteur de 128 valeurs~: c'est la représentation de paires initiale, qui biaise l'attention.
+
+\paragraph{6. Assemblage des lots.}
+Les molécules d'un lot n'ont pas le même nombre d'atomes.
+Les tenseurs sont donc complétés jusqu'à la taille de la plus grande molécule du lot par le token \texttt{[PAD]} (indice~2), que l'attention ignore.
+Un lot de 8 molécules dont la plus grande compte 40 atomes produit ainsi des matrices de distances de taille $8 \times 42 \times 42$.
+
+\begin{algorithm}[tbp]
+   \caption{Préparation d'un exemple au format Uni-Mol}
+   \label{alg:Exemple}
+   \begin{algorithmic}[1]
+      \REQUIRE atomes $a_1, \ldots, a_n$, conformations $\mathcal{C}$, descripteurs $\mathbf{y}$, mode
+      \ENSURE tokens, coordonnées, distances, types de paires, $\mathbf{y}$
+      \IF{entraînement}
+         \STATE $\mathbf{X} \leftarrow$ conformation relaxée tirée au hasard
+         \STATE $s \sim \mathcal{U}([0{,}01 ; 0{,}04])$
+         \STATE $\mathbf{X} \leftarrow \mathbf{X} + \boldsymbol{\varepsilon}$, $\boldsymbol{\varepsilon} \sim \mathcal{N}(\mathbf{0}, s^2 \mathbf{I})$
+      \ELSE
+         \STATE $\mathbf{X} \leftarrow$ dernière conformation \COMMENT{fixe}
+      \ENDIF
+      \STATE $\mathbf{X} \leftarrow \mathbf{X} - \bar{\mathbf{X}}$ \COMMENT{centrage}
+      \STATE $\mathbf{t} \leftarrow (\texttt{[CLS]}, \mathrm{idx}(a_1), \ldots, \mathrm{idx}(a_n), \texttt{[SEP]})$
+      \STATE placer \texttt{[CLS]} et \texttt{[SEP]} à l'origine
+      \STATE $D_{kl} \leftarrow \lVert \mathbf{x}_k - \mathbf{x}_l \rVert_2$ pour tout $(k, l)$
+      \STATE $E_{kl} \leftarrow t_k \times 31 + t_l$ pour tout $(k, l)$
+      \RETURN $(\mathbf{t}, \mathbf{X}, D, E, \mathbf{y})$
+   \end{algorithmic}
+\end{algorithm}
+
+\subsection{Augmentation des données}
+
+Pendant l'entraînement, deux sources d'aléa font qu'une molécule n'est jamais présentée deux fois de la même façon (lignes 2 à 4 de l'algorithme~\ref{alg:Exemple})~:
+\begin{itemize}
+   \item le \textbf{tirage d'une conformation} parmi les conformations relaxées~: le linalol est présenté sous l'une de ses 15 formes~;
+   \item un \textbf{bruit gaussien} sur les coordonnées (équation~\eqref{eq:Jitter}), d'écart type tiré entre 0,01 et 0,04~\AA, qui modifie légèrement toutes les distances.
+\end{itemize}
+Le modèle apprend ainsi une représentation robuste aux variations de forme, ce qui limite le surapprentissage.
+En validation et en test, la conformation est fixe et non bruitée, pour que les mesures soient reproductibles.
+
+%--------------------------------------------------------------------------------
+
+\section{Apprentissage et post-traitement}
 \label{sec:Developpement}
 
 \subsection{Architecture logicielle}
 
 Le code est organisé en quatre composants, représentés sur la figure~\ref{fig:Architecture}~:
 \begin{itemize}
-   \item un \textbf{script hors ligne} qui génère les conformations de chaque molécule et les sauvegarde (algorithme~\ref{alg:Conformeres})~;
-   \item un \textbf{module de données} qui découpe le jeu de données, applique l'augmentation, encode chaque conformation au format Uni-Mol (algorithme~\ref{alg:Exemple}) et assemble les lots~;
-   \item un \textbf{module d'apprentissage} qui associe l'encodeur Uni-Mol, le décodeur, la fonction de perte, l'optimiseur et les métriques (algorithme~\ref{alg:Entrainement})~;
-   \item un \textbf{script de validation croisée} qui enchaîne les plis et calcule les métriques du protocole d'évaluation (algorithme~\ref{alg:Evaluation}).
+   \item un \textbf{script hors ligne} qui génère les conformations (algorithme~\ref{alg:Conformeres})~;
+   \item un \textbf{module de données} qui découpe le jeu de données, augmente et encode les conformations (algorithme~\ref{alg:Exemple}) et assemble les lots~;
+   \item un \textbf{module d'apprentissage} qui associe l'encodeur, le décodeur, la perte, l'optimiseur et les métriques (algorithme~\ref{alg:Entrainement})~;
+   \item un \textbf{script de validation croisée} qui enchaîne les plis, calcule les seuils et les métriques du protocole d'évaluation (algorithme~\ref{alg:Evaluation}).
 \end{itemize}
 
-\begin{figure}
+\begin{figure}[tbp]
    \centering
-   \placeholder{schema: architecture logicielle -- script de génération des conformères, module de données (découpage, augmentation, encodage, assemblage des lots), module d'apprentissage (encodeur, décodeur, perte, métriques), script de validation croisée, configurations Hydra, TensorBoard}
+   \placeholder{schema: architecture logicielle -- script de génération des conformations, module de données (découpage, augmentation, encodage, lots), module d'apprentissage (encodeur, décodeur, perte, métriques), script de validation croisée (seuils, métriques), configurations Hydra, TensorBoard}
    \caption{Architecture logicielle de la chaîne d'apprentissage}
    \label{fig:Architecture}
 \end{figure}
-
-\subsection{Génération des conformations}
-
-Les conformations sont générées une fois pour toutes, avant l'entraînement (algorithme~\ref{alg:Conformeres}).
-L'algorithme ETKDGv3 de RDKit produit jusqu'à 15 géométries compatibles avec la topologie, en écartant celles trop proches d'une géométrie déjà retenue (écart quadratique moyen inférieur à 0,25~\AA).
-Ces géométries sont ensuite relaxées par le champ de force MMFF94, qui les rapproche d'un minimum d'énergie.
-Un tiers des géométries brutes est conservé en plus des géométries relaxées.
-
-Sur les 4\,983 molécules, 4\,977 ont pu être traitées~; la génération a échoué pour 6 molécules, qui sont exclues de l'apprentissage.
-On obtient 71\,435 conformations, entre 2 et 20 par molécule (14,4 en moyenne), pour des molécules de 1 à 184 atomes, hydrogènes compris.
-
-\begin{algorithm}
-   \caption{Génération hors ligne des conformations}
-   \label{alg:Conformeres}
-   \begin{algorithmic}[1]
-      \REQUIRE jeu de données $\{(s_i, \mathbf{y}_i)\}$ (SMILES et descripteurs), $K_{\max} = 15$, seuil de diversité $\delta = 0{,}25$~\AA
-      \ENSURE pour chaque molécule, ses atomes et une liste de conformations
-      \FORALL{molécule $(s_i, \mathbf{y}_i)$}
-         \STATE $m \leftarrow$ graphe moléculaire de $s_i$, hydrogènes explicites ajoutés
-         \STATE $\mathcal{C} \leftarrow$ ETKDGv3$(m, K_{\max}, \delta)$ \COMMENT{géométries diverses}
-         \IF{$\mathcal{C} = \emptyset$}
-            \STATE $\mathcal{C} \leftarrow$ ETKDGv3 à coordonnées initiales aléatoires, sans élagage
-         \ENDIF
-         \IF{$\mathcal{C} = \emptyset$}
-            \STATE enregistrer l'échec et passer à la molécule suivante
-         \ENDIF
-         \STATE $\mathcal{C}_{\mathrm{brut}} \leftarrow$ premier tiers de $\mathcal{C}$
-         \STATE $\mathcal{C}_{\mathrm{relax}} \leftarrow$ MMFF94$(\mathcal{C})$ \COMMENT{relaxation, au plus 200 itérations}
-         \STATE sauvegarder (atomes de $m$, $\mathcal{C}_{\mathrm{brut}} \cup \mathcal{C}_{\mathrm{relax}}$, $\mathbf{y}_i$)
-      \ENDFOR
-   \end{algorithmic}
-\end{algorithm}
-
-\subsection{Préparation des exemples}
-
-À chaque appel, le module de données construit les tenseurs attendus par Uni-Mol à partir d'une conformation (algorithme~\ref{alg:Exemple}).
-Les molécules d'un lot n'ayant pas le même nombre d'atomes, les tenseurs sont complétés jusqu'à la taille de la plus grande molécule du lot par le token de remplissage \texttt{[PAD]}, ignoré par l'attention.
-
-\begin{algorithm}
-   \caption{Préparation d'un exemple au format Uni-Mol}
-   \label{alg:Exemple}
-   \begin{algorithmic}[1]
-      \REQUIRE molécule (atomes $a_1, \ldots, a_n$, conformations $\mathcal{C}$, descripteurs $\mathbf{y}$), dictionnaire de taille $V = 31$, mode (entraînement ou évaluation)
-      \ENSURE tokens, coordonnées, distances, types de paires, descripteurs
-      \IF{entraînement}
-         \STATE $\mathbf{X} \leftarrow$ conformation tirée uniformément parmi les conformations relaxées de $\mathcal{C}$
-         \STATE $s \sim \mathcal{U}([0{,}01 ; 0{,}04])$~; $\mathbf{X} \leftarrow \mathbf{X} + \boldsymbol{\varepsilon}$ avec $\boldsymbol{\varepsilon} \sim \mathcal{N}(\mathbf{0}, s^2 \mathbf{I})$
-      \ELSE
-         \STATE $\mathbf{X} \leftarrow$ dernière conformation de $\mathcal{C}$ \COMMENT{déterministe}
-      \ENDIF
-      \STATE $\mathbf{X} \leftarrow \mathbf{X} - \bar{\mathbf{X}}$ \COMMENT{centrage}
-      \STATE $\mathbf{t} \leftarrow (\texttt{[CLS]}, \mathrm{idx}(a_1), \ldots, \mathrm{idx}(a_n), \texttt{[SEP]})$
-      \STATE ajouter l'origine comme coordonnées de \texttt{[CLS]} et \texttt{[SEP]}
-      \STATE $D_{kl} \leftarrow \lVert \mathbf{x}_k - \mathbf{x}_l \rVert_2$ pour tout couple $(k, l)$
-      \STATE $E_{kl} \leftarrow t_k \times V + t_l$ pour tout couple $(k, l)$
-      \RETURN $(\mathbf{t}, \mathbf{X}, D, E, \mathbf{y})$
-   \end{algorithmic}
-\end{algorithm}
 
 \subsection{Apprentissage}
 
@@ -132,7 +232,7 @@ Les paramètres sont répartis en deux groupes~: le décodeur, appris avec le ta
 Les couches gelées sont maintenues en mode évaluation, ce qui désactive leur \emph{dropout}.
 Les gradients de 8 lots de 8 molécules sont accumulés avant chaque mise à jour, ce qui équivaut à des lots de 64 molécules sans saturer la mémoire du GPU.
 
-\begin{algorithm}
+\begin{algorithm}[tbp]
    \caption{Une époque d'apprentissage}
    \label{alg:Entrainement}
    \begin{algorithmic}[1]
@@ -155,13 +255,17 @@ Les gradients de 8 lots de 8 molécules sont accumulés avant chaque mise à jou
    \end{algorithmic}
 \end{algorithm}
 
-\subsection{Protocole d'évaluation}
+\subsection{Post-traitement et protocole d'évaluation}
+
+Le post-traitement de la section~\ref{sec:PostTraitement} est implémenté de deux façons.
+Pendant l'apprentissage, à la fin de chaque époque, les probabilités de validation sont seuillées avec 19 seuils globaux entre 0,05 et 0,95, évalués simultanément sur GPU~; le meilleur F1 est enregistré avec son seuil.
+Pour l'évaluation finale, les seuils par descripteur sont calculés à partir des courbes précision-rappel des prédictions hors pli, avec scikit-learn, puis appliqués aux probabilités moyennées du test.
 
 Le protocole de la section~\ref{sec:Formalisation} est implémenté en deux temps.
 Un script calcule une fois pour toutes le découpage (1\,007 molécules de test, 3\,976 d'entraînement réparties en cinq plis) et l'enregistre dans un fichier, ce qui garantit que tous les modèles sont évalués sur les mêmes molécules.
 Le script de validation croisée applique ensuite l'algorithme~\ref{alg:Evaluation}.
 
-\begin{algorithm}
+\begin{algorithm}[tbp]
    \caption{Protocole d'évaluation (d'après \cite{Han-2026})}
    \label{alg:Evaluation}
    \begin{algorithmic}[1]
@@ -187,6 +291,7 @@ Le script de validation croisée applique ensuite l'algorithme~\ref{alg:Evaluati
 \end{algorithm}
 
 \subsection{Contraintes rencontrées}
+\label{sec:Contraintes}
 
 \subsubsection{Contraintes liées à la proposition}
 
@@ -237,7 +342,7 @@ Les valeurs rapportées sont les meilleures valeurs atteintes au fil des époque
 \paragraph{Configuration retenue.}
 Le tableau~\ref{tab:Hyperparametres} donne la configuration de la meilleure expérience (17) et celle préparée pour le protocole d'évaluation.
 
-\begin{table}
+\begin{table}[tbp]
    \centering
    \begin{adjustbox}{max width=\linewidth}
    \begin{tabular}{|l||c|c|}
@@ -281,9 +386,9 @@ Le tableau~\ref{tab:Hyperparametres} donne la configuration de la meilleure exp�
 \subsection{Expériences successives}
 
 Le tableau~\ref{tab:Experiences} présente les résultats des dix-sept expériences, extraits des journaux TensorBoard.
-Les figures~\ref{fig:CourbesF1} et~\ref{fig:CourbesPerte} montrent les courbes d'apprentissage de la meilleure expérience.
+Les figures~\ref{fig:CourbesF1} et~\ref{fig:CourbesPerte} montrent les courbes d'apprentissage de la meilleure expérience, et la figure~\ref{fig:Progression} compare l'évolution du F1 des expériences sur conformations 3D.
 
-\begin{table*}
+\begin{table*}[tbp]
    \centering
    \begin{adjustbox}{max width=\linewidth}
    \begin{tabular}{|c|l||c|c|c|}
@@ -330,24 +435,24 @@ Pour les deux dernières expériences, les métriques complémentaires sont les 
 \end{itemize}
 Dans l'expérience 17, la meilleure AUROC (0,872) est atteinte à la 22\textsuperscript{e} époque et le meilleur F1 (0,354) à la 58\textsuperscript{e}~; la perte de validation est minimale dès la 15\textsuperscript{e} époque, puis remonte.
 
-\begin{figure}
+\begin{figure}[tbp]
    \centering
-   \placeholder{image: courbes TensorBoard de l'expérience 17 -- F1 macro et AUROC macro de validation en fonction des époques}
-   \caption{Évolution du F1 et de l'AUROC de validation (expérience 17)}
+   \includegraphics[width=\columnwidth]{Images/auroc_f1_exp17.png}
+   \caption{Expérience 17~: AUROC macro et F1 macro (seuils par descripteur) de validation, en fonction du nombre de pas d'optimisation}
    \label{fig:CourbesF1}
 \end{figure}
 
-\begin{figure}
+\begin{figure}[tbp]
    \centering
-   \placeholder{image: courbes TensorBoard de l'expérience 17 -- perte d'entraînement et perte de validation, minimum de la validation vers l'époque 15}
-   \caption{Pertes d'entraînement et de validation (expérience 17)}
+   \includegraphics[width=\columnwidth]{Images/loss_val_train_exp17.png}
+   \caption{Expérience 17~: pertes d'entraînement et de validation, en fonction du nombre de pas d'optimisation}
    \label{fig:CourbesPerte}
 \end{figure}
 
-\begin{figure}
+\begin{figure}[tbp]
    \centering
-   \placeholder{schema: progression du F1 macro et de l'AUROC au fil des 17 expériences, avec les trois phases (représentations figées, conformations 3D, encodage corrigé)}
-   \caption{Progression des performances au fil des expériences}
+   \includegraphics[width=0.85\columnwidth]{Images/all_f1.png}
+   \caption{F1 macro de validation au seuil de 0,5 au fil des pas d'optimisation, pour les expériences sur conformations 3D~; les deux courbes supérieures correspondent aux expériences 17 et 16}
    \label{fig:Progression}
 \end{figure}
 
@@ -356,7 +461,7 @@ Dans l'expérience 17, la meilleure AUROC (0,872) est atteinte à la 22\textsupe
 Le protocole d'évaluation de la section~\ref{sec:Formalisation} est implémenté et testé sur des découpages réduits, mais n'a pas encore été exécuté sur le jeu complet.
 Le tableau~\ref{tab:Benchmark} est prévu pour accueillir ses résultats, à côté de ceux de la littérature.
 
-\begin{table}
+\begin{table}[tbp]
    \centering
    \begin{adjustbox}{max width=\linewidth}
    \begin{tabular}{|l||c|c|c|c|c|}
@@ -426,13 +531,110 @@ Les expériences 8 à 15 ont été menées avec un encodage incorrect, et leurs 
 
 %--------------------------------------------------------------------------------
 
-\section{Conclusion}
-\label{sec:ConclusionExperimentations}
+\section{Travail restant et organisation de la suite}
+\label{sec:TravailRestant}
 
-La chaîne développée est fonctionnelle et a permis de doubler presque le F1 macro de validation, de 0,205 à 0,354, et de porter l'AUROC à 0,872.
-Les choix les plus déterminants ont été le traitement du déséquilibre (pondération puis perte asymétrique), la conformité de l'encodage des entrées à celui du pré-entraînement et l'ajustement fin des dernières couches de l'encodeur.
-Ce dernier introduit un surapprentissage précoce, qu'il faudra maîtriser.
+La chaîne développée est fonctionnelle et a presque doublé le F1 macro de validation, de 0,205 à 0,354, pour une AUROC de 0,872.
+Les choix les plus déterminants ont été le traitement du déséquilibre, la conformité de l'encodage des entrées à celui du pré-entraînement et l'ajustement fin des dernières couches de l'encodeur.
+Ces résultats ne sont cependant pas encore comparables à la littérature, et plusieurs objectifs du sujet restent à atteindre.
+Cette section décrit le travail restant et la façon dont nous l'organisons.
 
-Le principal enseignement méthodologique est que nos premières mesures n'étaient pas comparables à la littérature.
-Le protocole de référence est désormais implémenté~; son exécution est la première étape de la phase~II.
-Pour un repreneur, nous recommandons de vérifier l'encodage des entrées d'un modèle pré-entraîné avant toute expérience, et de fixer le protocole d'évaluation dès le début du projet.
+\subsection{Évaluer selon le protocole de référence}
+
+C'est le prérequis de toute la suite~: tant que nos mesures ne suivent pas le protocole de \cite{Han-2026}, aucune amélioration ne peut être comparée à la littérature.
+\begin{enumerate}
+   \item Exécuter le protocole sur le jeu complet avec la configuration du tableau~\ref{tab:Hyperparametres}, puis compléter le tableau~\ref{tab:Benchmark} et la figure~\ref{fig:SeuilsLinalol}.
+   \item Maîtriser le surapprentissage lié au dégel~: taux d'apprentissage plus faible pour l'encodeur, sélection du modèle sur l'AUROC, dégel progressif des couches.
+   \item Revérifier, avec l'encodage corrigé, les conclusions des expériences 8 à 15 (augmentation dynamique, profondeur du décodeur).
+\end{enumerate}
+
+\subsection{Passer à Uni-Mol2}
+
+Le sujet désigne Uni-Mol2 comme modèle cible, et \cite{Han-2026} montre qu'il atteint l'état de l'art sur GS-LF.
+Le passage se fera en cinq étapes~:
+\begin{enumerate}
+   \item \textbf{Charger le modèle}~: la bibliothèque \texttt{unimol\_\allowbreak tools} propose Uni-Mol2 en plusieurs tailles~; nous commencerons par la plus petite (84~millions de paramètres), comme \cite{Han-2026}.
+   \item \textbf{Adapter l'encodage}~: Uni-Mol2 attend, en plus des atomes et des distances, des caractéristiques d'atomes (degré, propriétés atomiques) et de paires (type de liaison, plus court chemin dans le graphe), calculées avec RDKit~; le module de données devra les produire, et la dimension d'entrée du décodeur devra suivre celle de la nouvelle représentation.
+   \item \textbf{Vérifier l'encodage}~: compte tenu de notre expérience avec Uni-Mol, nous comparerons, sur quelques molécules dont le linalol, les tenseurs produits par notre module à ceux de la préparation officielle, avant tout entraînement.
+   \item \textbf{Adapter les ressources}~: le modèle étant presque deux fois plus grand, la taille des lots, l'accumulation de gradient et la durée des entraînements devront être réajustées.
+   \item \textbf{Évaluer} avec exactement le même protocole, pour mesurer le gain dû au seul changement de modèle.
+\end{enumerate}
+
+\subsection{Comprendre quelles parties de la molécule portent l'odeur}
+
+Le sujet demande d'expliquer le fonctionnement du modèle sur quelques molécules.
+C'est aussi un moyen de vérifier qu'il s'appuie sur des éléments chimiquement plausibles~: les chimistes associent certaines odeurs à des groupes fonctionnels, comme les esters au fruité ou les composés soufrés aux odeurs soufrées.
+Nous envisageons trois méthodes complémentaires, qui attribuent à chaque atome un score d'importance pour un descripteur donné~:
+\begin{itemize}
+   \item \textbf{l'attention}~: les poids d'attention du token \texttt{[CLS]} vers chaque atome, dans les dernières couches, indiquent sur quels atomes le modèle concentre son résumé~; ils sont immédiats à obtenir mais ne constituent pas, à eux seuls, une explication~;
+   \item \textbf{l'attribution par gradient}~: les gradients intégrés mesurent la contribution de la représentation de chaque atome à la probabilité d'un descripteur~;
+   \item \textbf{l'occultation}~: on masque un atome ou un groupe (en remplaçant ses tokens par \texttt{[MASK]}) et on mesure la baisse de la probabilité du descripteur.
+\end{itemize}
+Le linalol servira de premier cas d'étude~: on vérifiera par exemple si les descripteurs \emph{floral} et \emph{lavender} sont attribués à la région du groupe hydroxyle ou à l'extrémité insaturée de la chaîne (figure~\ref{fig:AttributionLinalol}), puis la démarche sera étendue à des familles de molécules partageant un même groupe fonctionnel.
+
+\begin{figure}[tbp]
+   \centering
+   \placeholder{image: structure 2D du linalol colorée par le score d'importance de chaque atome pour les descripteurs floral et lavender -- à produire en phase II}
+   \caption{Exemple attendu d'explication~: contribution de chaque atome du linalol à un descripteur}
+   \label{fig:AttributionLinalol}
+\end{figure}
+
+\subsection{Modéliser les dépendances entre descripteurs}
+
+Le décodeur traite les 138 descripteurs comme indépendants~: chaque ligne $\mathbf{w}_j$ de la matrice $\mathbf{W}_2 \in \mathbb{R}^{138 \times 256}$ n'est apprise qu'à partir des molécules qui portent ou non le descripteur $j$.
+Les descripteurs rares apprennent donc mal, alors que les confusions du modèle suivent les co-occurrences entre descripteurs \cite{Han-2026}.
+Nous proposons de contraindre cette matrice sous la forme
+\begin{equation}
+   \label{eq:Factorisation}
+   \mathbf{W}_2 = \mathbf{E} \, \mathbf{P}, \qquad \mathbf{E} \in \mathbb{R}^{138 \times d}, \quad \mathbf{P} \in \mathbb{R}^{d \times 256}
+\end{equation}
+avec $d < 138$.
+La matrice $\mathbf{E}$ est figée et décrit chaque descripteur, par exemple par une décomposition en valeurs singulières de la matrice de co-occurrence calculée sur l'ensemble d'entraînement~; seule $\mathbf{P}$ est apprise.
+Chaque $\mathbf{w}_j = \mathbf{e}_j \mathbf{P}$ est alors une combinaison de $d$ vecteurs partagés~: deux descripteurs aux profils de co-occurrence proches ont nécessairement des vecteurs proches, et les descripteurs rares bénéficient des exemples de leurs voisins.
+La condition $d < 138$ est essentielle~: si $d = 138$ et $\mathbf{E}$ est inversible, toute matrice reste atteignable et la contrainte disparaît.
+La dimension $d$ règle donc le degré de partage imposé entre descripteurs.
+
+\subsection{Agréger des données, notamment stéréochimiques}
+
+GS-LF étant déjà la fusion de GoodScents et Leffingwell, récupérer leurs versions brutes (par exemple via la plateforme Pyrfume) apporterait peu de nouvelles molécules, mais pourrait apporter la stéréochimie perdue lors de la constitution de GS-LF, ainsi qu'un vocabulaire plus riche.
+D'autres bases (Dravnieks, Keller, Arctander) apporteraient de nouvelles molécules, chacune avec son vocabulaire~; la factorisation~\eqref{eq:Factorisation} s'y prête, chaque source pouvant avoir ses propres lignes dans $\mathbf{E}$ tout en partageant $\mathbf{P}$.
+L'agrégation impose d'harmoniser les vocabulaires, de résoudre les annotations contradictoires et d'exclure toute molécule du test de GS-LF.
+
+L'objectif est de donner un réel avantage à l'encodeur 3D sur un encodeur topologique.
+Mais, comme le montre la figure~\ref{fig:Enantiomeres}, Uni-Mol ne distingue pas deux énantiomères~: les données chirales n'aideront que pour les diastéréoisomères, sauf à fournir au modèle la configuration des centres stéréogènes, par exemple comme caractéristique de chaque atome.
+Il faudra aussi imposer cette configuration lors de la génération des conformations, qu'ETKDG choisit aujourd'hui au hasard.
+
+\subsection{Organisation}
+
+Le tableau~\ref{tab:Organisation} ordonne ces tâches selon leurs dépendances.
+L'évaluation selon le protocole conditionne toutes les autres~; le passage à Uni-Mol2 et l'explication des prédictions peuvent ensuite être menés en parallèle, l'explication pouvant commencer sur le modèle actuel.
+La modélisation des dépendances et l'agrégation de données sont des ouvertures de recherche, à engager une fois les deux premiers objectifs atteints.
+Le planning prévisionnel de la phase~II figure en annexe~\ref{ann:Planification}.
+
+\begin{table*}[tbp]
+   \centering
+   \begin{adjustbox}{max width=\textwidth}
+   \begin{tabular}{|c|l|l|c|c|c|}
+      \hline
+      N\textsuperscript{o} & Tâche & Prérequis & Priorité & Responsable & Échéance \\
+      \hline
+      \hline
+      1 & Exécuter le protocole d'évaluation & -- & haute & \acompleter{nom} & \acompleter{date} \\
+      \hline
+      2 & Maîtriser le surapprentissage, revérifier les ablations & 1 & haute & \acompleter{nom} & \acompleter{date} \\
+      \hline
+      3 & Passer à Uni-Mol2 (encodage, vérification, évaluation) & 1 & haute & \acompleter{nom} & \acompleter{date} \\
+      \hline
+      4 & Expliquer les prédictions (attention, gradients, occultation) & 1 & haute & \acompleter{nom} & \acompleter{date} \\
+      \hline
+      5 & Contraindre les descripteurs ($\mathbf{W}_2 = \mathbf{E} \mathbf{P}$) & 1 & moyenne & \acompleter{nom} & \acompleter{date} \\
+      \hline
+      6 & Agréger des données stéréochimiques & 3, 5 & basse & \acompleter{nom} & \acompleter{date} \\
+      \hline
+      7 & Compléter l'état de l'art (GraphNOSE, double graphe) & -- & moyenne & \acompleter{nom} & \acompleter{date} \\
+      \hline
+   \end{tabular}
+   \end{adjustbox}
+   \caption{Travail restant pour la phase~II}
+   \label{tab:Organisation}
+\end{table*}
