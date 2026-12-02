@@ -60,47 +60,63 @@ Une conformation est encodée par~:
    \item la matrice des distances $d_{kl} = \lVert \mathbf{x}_k - \mathbf{x}_l \rVert_2$~;
    \item le type de chaque paire, $e_{kl} = t_k \times V + t_l$, qui permet au modèle d'adapter l'encodage des distances aux éléments chimiques concernés.
 \end{itemize}
+Pour le linalol ($n = 29$ atomes, hydrogènes compris), une conformation devient ainsi une suite de 31 tokens, une matrice de distances $31 \times 31$ et autant de types de paires~; la section~\ref{sec:Pretraitement} détaille cet encodage pas à pas.
 
 \subsubsection{Encodeur}
 
-Uni-Mol encode chaque distance par $K = 128$ noyaux gaussiens dont l'échelle et le décalage dépendent du type de paire~:
+Uni-Mol encode chaque distance par $K = 128$ noyaux gaussiens dont l'échelle $a$ et le décalage $b$ dépendent du type de paire~:
 \begin{equation}
    \label{eq:Gaussiennes}
-   \boldsymbol{\psi}_{kl} = \left( \mathcal{G}\left(a_{e_{kl}} \, d_{kl} + b_{e_{kl}} ;\ \mu_r, \sigma_r\right) \right)_{r = 1, \ldots, K},
-   \qquad
-   \mathcal{G}(x ; \mu, \sigma) = \frac{1}{\sigma \sqrt{2 \pi}} \, e^{-\frac{(x - \mu)^2}{2 \sigma^2}}
+   \begin{aligned}
+      \psi^{(r)}_{kl} &= \mathcal{G}\big(a_{e_{kl}} \, d_{kl} + b_{e_{kl}} ;\ \mu_r, \sigma_r\big), \quad r = 1, \ldots, K \\
+      \mathcal{G}(x ; \mu, \sigma) &= \frac{1}{\sigma \sqrt{2 \pi}} \exp\left(-\frac{(x - \mu)^2}{2 \sigma^2}\right)
+   \end{aligned}
 \end{equation}
-Une projection linéaire de $\boldsymbol{\psi}_{kl}$ initialise la représentation de paires $\mathbf{q}^{0}_{kl}$, qui biaise l'attention de chaque couche $\ell$~:
+Une projection linéaire du vecteur $\boldsymbol{\psi}_{kl}$ initialise la représentation de paires $\mathbf{q}^{0}_{kl}$, qui biaise l'attention de chaque couche $\ell$ et est mise à jour par les scores d'attention eux-mêmes~:
 \begin{equation}
    \label{eq:Attention}
-   \mathrm{Attention}(\mathbf{Q}, \mathbf{K}, \mathbf{V}) = \mathrm{softmax}\left( \frac{\mathbf{Q} \mathbf{K}^{\top}}{\sqrt{d}} + \mathbf{q}^{\ell} \right) \mathbf{V},
-   \qquad
-   \mathbf{q}^{\ell + 1}_{kl} = \mathbf{q}^{\ell}_{kl} + \frac{\mathbf{Q}_k \mathbf{K}_l^{\top}}{\sqrt{d}}
+   \begin{aligned}
+      \mathrm{Att}(\mathbf{Q}, \mathbf{K}, \mathbf{V}) &= \mathrm{softmax}\left( \frac{\mathbf{Q} \mathbf{K}^{\top}}{\sqrt{d}} + \mathbf{q}^{\ell} \right) \mathbf{V} \\
+      \mathbf{q}^{\ell + 1}_{kl} &= \mathbf{q}^{\ell}_{kl} + \frac{\mathbf{Q}_k \mathbf{K}_l^{\top}}{\sqrt{d}}
+   \end{aligned}
 \end{equation}
 Après les 15 couches, la sortie du token \texttt{[CLS]} fournit la représentation de la molécule $\mathbf{h} = g_\phi(\mathbf{X}) \in \mathbb{R}^{512}$.
 Les paramètres $\phi$ de l'encodeur sont gelés, à l'exception éventuelle des $u$ dernières couches.
-Comme la représentation ne dépend que des distances, elle est invariante par toute isométrie de l'espace, rotations, translations \emph{et réflexions}.
+Comme la représentation ne dépend que des distances, elle est invariante par toute isométrie de l'espace~: rotations, translations \emph{et réflexions}.
 
 \subsubsection{Décodeur multi-label}
 
 Le décodeur est un perceptron multicouche à une couche cachée de dimension 256~:
 \begin{equation}
    \label{eq:Decodeur}
-   \mathbf{z} = \mathbf{W}_2 \, \mathrm{Dropout}\big(\mathrm{GELU}(\mathrm{LN}(\mathbf{W}_1 \mathbf{h} + \mathbf{b}_1))\big) + \mathbf{b}_2,
-   \qquad
-   \hat{\mathbf{p}} = \sigma(\mathbf{z})
+   \begin{aligned}
+      \mathbf{h}' &= \mathrm{Dropout}\big(\mathrm{GELU}(\mathrm{LN}(\mathbf{W}_1 \mathbf{h} + \mathbf{b}_1))\big) \\
+      \mathbf{z} &= \mathbf{W}_2 \, \mathbf{h}' + \mathbf{b}_2
+   \end{aligned}
 \end{equation}
-avec $\mathbf{W}_1 \in \mathbb{R}^{256 \times 512}$, $\mathbf{W}_2 \in \mathbb{R}^{138 \times 256}$, $\mathrm{LN}$ une normalisation de couche et $\sigma$ la fonction sigmoïde appliquée à chaque logit $z_j$ indépendamment.
-Chaque ligne $\mathbf{w}_j$ de $\mathbf{W}_2$ est le vecteur propre au descripteur $j$~: le logit vaut $z_j = \mathbf{w}_j \cdot \mathbf{h}' + b_j$, où $\mathbf{h}'$ est la sortie de la couche cachée.
+avec $\mathbf{W}_1 \in \mathbb{R}^{256 \times 512}$, $\mathbf{W}_2 \in \mathbb{R}^{138 \times 256}$ et $\mathrm{LN}$ une normalisation de couche.
+Le vecteur $\mathbf{z} \in \mathbb{R}^{138}$ contient un \emph{logit} par descripteur, c'est-à-dire un score réel non borné.
+Chaque ligne $\mathbf{w}_j$ de $\mathbf{W}_2$ est le vecteur propre au descripteur $j$~: $z_j = \mathbf{w}_j \cdot \mathbf{h}' + b_j$.
 Les 138 descripteurs sont ainsi traités comme des tâches binaires indépendantes partageant la même représentation.
 
 \subsubsection{Fonction de perte}
 
+La perte est calculée directement sur les logits~: la sigmoïde $\hat{p}_{ij} = \sigma(z_{ij}) = 1 / (1 + e^{-z_{ij}})$ est intégrée au calcul de la perte, ce qui le rend numériquement stable.
+
 \paragraph{Entropie croisée pondérée.}
-Pour un lot $\mathcal{B}$, la perte de référence est l'entropie croisée binaire dont les positifs du descripteur $j$ sont pondérés par $w_j = \min\left(\frac{N - N_j^{+}}{N_j^{+}},\ w_{\max}\right)$, où $N_j^{+}$ est le nombre de positifs du descripteur $j$ dans l'ensemble d'entraînement et $w_{\max} = 20$ un plafond qui évite des gradients excessifs pour les descripteurs les plus rares~:
+La perte de référence est l'entropie croisée binaire, dans laquelle les positifs du descripteur $j$ sont pondérés par
+\begin{equation}
+   \label{eq:Poids}
+   w_j = \min\left( \frac{N - N_j^{+}}{N_j^{+}},\ w_{\max} \right)
+\end{equation}
+où $N_j^{+}$ est le nombre de positifs du descripteur $j$ dans l'ensemble d'entraînement et $w_{\max} = 20$ un plafond qui évite des gradients excessifs pour les descripteurs les plus rares.
+Pour un lot $\mathcal{B}$~:
 \begin{equation}
    \label{eq:BCE}
-   \mathcal{L}_{\mathrm{BCE}} = -\frac{1}{|\mathcal{B}|\,L} \sum_{i \in \mathcal{B}} \sum_{j=1}^{L} \Big[ w_j \, y_{ij} \log \hat{p}_{ij} + (1 - y_{ij}) \log (1 - \hat{p}_{ij}) \Big]
+   \begin{aligned}
+      \mathcal{L}_{\mathrm{BCE}} &= -\frac{1}{|\mathcal{B}|\,L} \sum_{i \in \mathcal{B}} \sum_{j=1}^{L} \ell_{ij} \\
+      \ell_{ij} &= w_j \, y_{ij} \log \hat{p}_{ij} + (1 - y_{ij}) \log (1 - \hat{p}_{ij})
+   \end{aligned}
 \end{equation}
 
 \paragraph{Perte asymétrique.}
@@ -108,7 +124,11 @@ La perte asymétrique (ASL) \cite{Ridnik-2021} traite différemment positifs et 
 Elle décale d'abord la probabilité des négatifs d'une marge $c$, $\hat{p}^{\,c}_{ij} = \max(\hat{p}_{ij} - c, 0)$, ce qui annule la perte des négatifs très faciles, puis les pondère par un facteur focal d'exposant $\gamma_-$~:
 \begin{equation}
    \label{eq:ASL}
-   \mathcal{L}_{\mathrm{ASL}} = -\frac{1}{|\mathcal{B}|} \sum_{i \in \mathcal{B}} \sum_{j=1}^{L} \Big[ y_{ij} \, (1 - \hat{p}_{ij})^{\gamma_+} \log \hat{p}_{ij} + (1 - y_{ij}) \, \big(\hat{p}^{\,c}_{ij}\big)^{\gamma_-} \log \big(1 - \hat{p}^{\,c}_{ij}\big) \Big]
+   \begin{aligned}
+      \mathcal{L}_{\mathrm{ASL}} &= -\frac{1}{|\mathcal{B}|} \sum_{i \in \mathcal{B}} \sum_{j=1}^{L} \Big[ y_{ij} \, \ell^{+}_{ij} + (1 - y_{ij}) \, \ell^{-}_{ij} \Big] \\
+      \ell^{+}_{ij} &= (1 - \hat{p}_{ij})^{\gamma_+} \log \hat{p}_{ij} \\
+      \ell^{-}_{ij} &= \big(\hat{p}^{\,c}_{ij}\big)^{\gamma_-} \log \big(1 - \hat{p}^{\,c}_{ij}\big)
+   \end{aligned}
 \end{equation}
 Nous utilisons $\gamma_+ = 0$, $\gamma_- = 2$ et $c = 0{,}05$~: les positifs, rares, conservent tout leur poids, tandis que les négatifs déjà bien classés contribuent peu.
 Les facteurs focaux sont traités comme des constantes lors du calcul du gradient, comme dans l'implémentation de référence.
@@ -118,15 +138,50 @@ Les facteurs focaux sont traités comme des constantes lors du calcul du gradien
 À chaque passage d'une molécule $m$ pendant l'entraînement, on tire une conformation $\mathbf{X}$ uniformément parmi les conformations relaxées de $\mathcal{C}(m)$, puis on perturbe ses coordonnées~:
 \begin{equation}
    \label{eq:Jitter}
-   \tilde{\mathbf{x}}_k = \mathbf{x}_k + \boldsymbol{\varepsilon}_k,
-   \qquad
-   \boldsymbol{\varepsilon}_k \sim \mathcal{N}(\mathbf{0}, s^2 \mathbf{I}_3),
-   \qquad
-   s \sim \mathcal{U}([s_{\min}, s_{\max}])
+   \begin{aligned}
+      \tilde{\mathbf{x}}_k &= \mathbf{x}_k + \boldsymbol{\varepsilon}_k, \qquad \boldsymbol{\varepsilon}_k \sim \mathcal{N}(\mathbf{0}, s^2 \mathbf{I}_3) \\
+      s &\sim \mathcal{U}([s_{\min}, s_{\max}])
+   \end{aligned}
 \end{equation}
 avec $s_{\min} = 0{,}01$~\AA{} et $s_{\max} = 0{,}04$~\AA, des amplitudes faibles devant la longueur d'une liaison covalente (de l'ordre de 1~\AA).
 En validation et en test, la conformation est fixe et aucun bruit n'est ajouté.
 Une permutation aléatoire de l'ordre des atomes n'est pas utile~: l'attention sans encodage de position rend déjà Uni-Mol invariant à cet ordre.
+
+\subsubsection{Post-traitement~: des logits aux descripteurs prédits}
+\label{sec:PostTraitement}
+
+À l'inférence, les 138 logits $\mathbf{z}$ sont transformés en décisions en deux étapes.
+
+\paragraph{Probabilités.}
+La sigmoïde est appliquée à chaque logit \emph{séparément}~: $\hat{p}_j = \sigma(z_j)$.
+Contrairement à une fonction \emph{softmax}, elle ne met pas les descripteurs en concurrence~: les probabilités ne somment pas à 1, et une molécule peut recevoir une probabilité élevée pour plusieurs descripteurs à la fois.
+Lorsque plusieurs modèles sont combinés, ce sont leurs probabilités qui sont moyennées, avant tout seuillage.
+
+\paragraph{Seuillage.}
+Un descripteur est prédit si sa probabilité dépasse un seuil propre~: $\hat{y}_j = \mathbb{1}[\hat{p}_j \geq \tau_j]$.
+Le seuil $\tau_j$ est celui qui maximise le F1 du descripteur $j$ sur des données \emph{distinctes} de celles de l'évaluation~:
+\begin{equation}
+   \label{eq:Seuils}
+   \tau_j = \underset{\tau}{\arg\max} \ \mathrm{F1}_j(\tau)
+\end{equation}
+où $\mathrm{F1}_j(\tau)$ est le F1 obtenu en prédisant le descripteur $j$ pour toutes les molécules dont la probabilité est au moins $\tau$.
+Les seuils candidats sont les valeurs de probabilité observées, ce qui revient à parcourir la courbe précision-rappel du descripteur~; un descripteur sans aucun positif garde le seuil de 0,5.
+Cette étape traite le déséquilibre au niveau de la \emph{décision}, en complément de la perte asymétrique qui le traite au niveau de l'\emph{apprentissage}~: un descripteur rare reçoit typiquement un seuil bien inférieur à 0,5.
+
+\paragraph{Deux variantes.}
+Dans nos expériences internes, un seuil \emph{global}, commun aux 138 descripteurs, est choisi parmi 19 valeurs entre 0,05 et 0,95 sur l'ensemble de validation lui-même, ce qui surestime légèrement les performances.
+Dans le protocole d'évaluation, un seuil est choisi \emph{par descripteur}, sur les prédictions hors pli, puis appliqué tel quel au test.
+
+\paragraph{Illustration.}
+La figure~\ref{fig:SeuilsLinalol} montrera, pour le linalol, les probabilités prédites pour ses 138 descripteurs et les seuils associés.
+À titre d'exemple, une probabilité de 0,31 pour \emph{lavender} ne suffit pas à prédire le descripteur au seuil de 0,5, mais le prédit si le seuil appris pour \emph{lavender} vaut 0,22.
+
+\begin{figure}[tbp]
+   \centering
+   \placeholder{image: probabilités prédites pour les 138 descripteurs du linalol (barres), seuils par descripteur (traits), descripteurs réels en rouge -- à générer après l'exécution du protocole}
+   \caption{Post-traitement des prédictions du linalol~: probabilités et seuils par descripteur}
+   \label{fig:SeuilsLinalol}
+\end{figure}
 
 \subsubsection{Protocole d'évaluation}
 
@@ -137,15 +192,11 @@ $\mathcal{D}_{\mathrm{train}}$ est à son tour découpé en cinq plis $F_1, \ldo
 \paragraph{Seuils hors pli.}
 Pour chaque pli $k$, un modèle $f_k$ est entraîné sur $\mathcal{D}_{\mathrm{train}} \setminus F_k$, sa meilleure époque étant choisie selon l'AUROC macro sur $F_k$.
 Chaque molécule d'entraînement reçoit ainsi une prédiction hors pli $\hat{\mathbf{p}}^{\mathrm{oof}}_i = f_{k(i)}(m_i)$, faite par le seul modèle qui ne l'a pas vue.
-Le seuil de chaque descripteur maximise son F1 sur ces prédictions~:
-\begin{equation}
-   \label{eq:Seuils}
-   \tau_j = \underset{\tau}{\arg\max} \ \mathrm{F1}\Big( \big(y_{ij}\big)_{i \in \mathcal{D}_{\mathrm{train}}},\ \big(\mathbb{1}[\hat{p}^{\mathrm{oof}}_{ij} \geq \tau]\big)_{i \in \mathcal{D}_{\mathrm{train}}} \Big)
-\end{equation}
+Les seuils $\tau_j$ de l'équation~\eqref{eq:Seuils} sont calculés sur ces prédictions.
 
 \paragraph{Ensemble et métriques.}
 Sur le test, les probabilités des cinq modèles sont moyennées, $\hat{\mathbf{p}}_i = \frac{1}{5} \sum_{k=1}^{5} f_k(m_i)$, puis binarisées avec les seuils $\tau_j$.
-Les métriques sont des moyennes macro, c'est-à-dire des moyennes non pondérées sur les descripteurs, ce qui donne le même poids aux descripteurs rares qu'aux fréquents~:
+Les métriques sont des moyennes macro (section~\ref{sec:EACriteres})~:
 \begin{equation}
    \label{eq:F1Macro}
    \mathrm{F1}_{\mathrm{macro}} = \frac{1}{L} \sum_{j=1}^{L} \frac{2 \, P_j \, R_j}{P_j + R_j}
@@ -154,12 +205,12 @@ où $P_j$ et $R_j$ sont la précision et le rappel du descripteur $j$.
 L'AUROC et l'AUPRC macro, indépendantes des seuils, sont calculées de la même façon sur les descripteurs présents dans le test.
 Enfin, l'incertitude est estimée en recalculant les métriques sur 1\,000 rééchantillonnages avec remise du test~; l'intervalle de confiance à 95~\% est donné par les percentiles 2,5 et 97,5.
 
-\begin{figure}
+\begin{figure*}[tbp]
    \centering
-   \placeholder{schema: chaîne complète -- SMILES, RDKit (conformères), encodage Uni-Mol (tokens, distances, types de paires), augmentation, encodeur Uni-Mol, [CLS] 512, décodeur MLP, 138 logits, sigmoïde, seuils par descripteur}
+   \includegraphics[width=\textwidth]{Images/chaine_complete.png}
    \caption{Vue d'ensemble de la chaîne proposée}
    \label{fig:Pipeline}
-\end{figure}
+\end{figure*}
 
 \subsection{Analyse}
 \label{sec:AnalyseProposition}
