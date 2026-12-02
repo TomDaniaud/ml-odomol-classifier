@@ -1,4 +1,5 @@
 import functools
+import json
 import logging
 import os
 import sys
@@ -22,6 +23,7 @@ import rootutils
 import torch
 from hydra.core.hydra_config import HydraConfig
 from lightning import Callback, LightningDataModule, LightningModule, Trainer, seed_everything
+from lightning.pytorch.callbacks import ModelCheckpoint
 from lightning.pytorch.loggers import Logger
 from omegaconf import DictConfig
 
@@ -32,6 +34,10 @@ from utils.resolvers import register_resolvers
 os.environ["HYDRA_FULL_ERROR"] = "1"
 # Set PYTHONPATH based on `pyproject.toml` file location
 rootutils.setup_root(__file__, indicator="pyproject.toml", pythonpath=True)
+
+from src.cross_val import collect_fold_predictions  # noqa: E402
+from src.models.benchmark_metrics import evaluate, label_thresholds, macro_metrics  # noqa: E402
+
 # Set up logger, capture warnings and PyTorch Lightning logs
 logging.captureWarnings(True)
 log = logging.getLogger(__name__)
@@ -78,10 +84,14 @@ def main(cfg: DictConfig):
 
     # Instantiate callbacks
     callbacks: list[Callback] = []
+    ckpt_callback: ModelCheckpoint | None = None
     if cfg.callbacks is not None:
         for callback_cfg in cfg.callbacks.values():
             if isinstance(callback_cfg, DictConfig) and "_target_" in callback_cfg:
-                callbacks.append(hydra.utils.instantiate(callback_cfg))
+                cb = hydra.utils.instantiate(callback_cfg)
+                if isinstance(cb, ModelCheckpoint):
+                    ckpt_callback = cb
+                callbacks.append(cb)
     else:
         log.warning("No callbacks found in config.")
 
@@ -109,6 +119,35 @@ def main(cfg: DictConfig):
         weights_only=False,
     )
 
+    # Évaluation finale (auroc, auprc, f1, precision, recall) sur le meilleur checkpoint
+    output_dir = Path(HydraConfig.get().run.dir).resolve()
+    best_ckpt_path = (
+        ckpt_callback.best_model_path if (ckpt_callback is not None and ckpt_callback.best_model_path) else None
+    )
+    if best_ckpt_path and Path(best_ckpt_path).is_file():
+        log.info(f"Chargement du meilleur checkpoint pour l'évaluation finale : {best_ckpt_path}")
+        state = torch.load(best_ckpt_path, map_location="cpu", weights_only=False)
+        model.load_state_dict(state["state_dict"], strict=False)
+
+    infer_device = (
+        torch.device("xpu", 0)
+        if (hasattr(torch, "xpu") and torch.xpu.is_available())
+        else (torch.device("cuda", 0) if torch.cuda.is_available() else torch.device("cpu"))
+    )
+    val_probs, val_targets = collect_fold_predictions(model, datamodule, infer_device, split="val")
+    val_np, val_t_np = val_probs.numpy(), val_targets.numpy()
+    thresholds = label_thresholds(val_np, val_t_np)
+    val_scores = {k: float(v) for k, v in macro_metrics(val_np, val_t_np, thresholds).items()}
+    for name, value in val_scores.items():
+        log.info(f"valid_final/{name} = {value:.4f}")
+    (output_dir / "val_metrics.json").write_text(json.dumps(val_scores, indent=2), encoding="utf-8")
+
+    if getattr(datamodule, "data_test", None) is not None:
+        test_probs, test_targets = collect_fold_predictions(model, datamodule, infer_device, split="test")
+        result = evaluate(val_np, val_t_np, test_probs.numpy(), test_targets.numpy())
+        for name, (value, low, high) in result.items():
+            log.info(f"test/{name} = {value:.4f}  [IC 95 % : {low:.4f} – {high:.4f}]")
+        (output_dir / "test_metrics.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
 
 
 if __name__ == "__main__":
