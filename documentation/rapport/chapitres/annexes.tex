@@ -111,76 +111,70 @@ La perte asymétrique a apporté l'un des gains les plus nets de nos expérience
 \chapter{Planification}
 \label{ann:Planification}
 
-La figure~\ref{fig:PlanningPrevisionnel} présente le planning élaboré au début du projet.
+\paragraph{Démarche.}
+Le projet n'a pas fait l'objet d'un planning prévisionnel détaillé.
+Le sujet fixait l'objectif de la phase~I (une chaîne fonctionnelle de classification fondée sur un transformeur de graphes), et nous avons adopté une démarche itérative~: chaque mardi midi, une réunion avec Fabrice Guillet et Angélique Villière permettait de présenter l'avancement, d'analyser les dernières expériences et de fixer les objectifs de la semaine suivante.
+Le travail était concentré sur le mardi (environ 4~h~30), complété un week-end sur deux (environ 3~h~30) et par un travail réparti dans la semaine~; les entraînements les plus longs étaient lancés la nuit.
+
+\paragraph{Planning effectif.}
+La figure~\ref{fig:PlanningEffectif} présente le planning effectif, reconstitué à partir de l'historique du dépôt Git et des dates des expériences.
+Le projet s'est déroulé en cinq lots successifs, chacun motivé par les résultats du précédent~:
+\begin{enumerate}
+   \item \textbf{mise en place} (13--15 octobre)~: dépôt, données, décodeur et premières expériences sur des représentations figées~;
+   \item \textbf{conformations 3D} (18--21 octobre)~: encodage à la volée, augmentation de données, découpage par squelettes, prise en charge du GPU Intel Arc~;
+   \item \textbf{fonction de perte} (25 octobre -- 3 novembre)~: pertes focale et asymétrique, dont une expérience de 1\,000 époques~;
+   \item \textbf{encodage et dégel} (3--14 novembre)~: correction de l'encodage Uni-Mol, dégel des dernières couches, analyse du surapprentissage~;
+   \item \textbf{évaluation} (16--24 novembre)~: validation croisée, protocole de référence, puis rédaction du rapport et début de l'intégration d'Uni-Mol2.
+\end{enumerate}
 
 \begin{figure*}[tbp]
    \centering
-   \placeholder{schema: diagramme de Gantt prévisionnel de la phase I}
-   \caption{Planification prévisionnelle}
-   \label{fig:PlanningPrevisionnel}
-\end{figure*}
-
-La figure~\ref{fig:PlanningEffectif} présente le planning effectif, relevé au fur et à mesure de l'avancement.
-
-\begin{figure*}[tbp]
-   \centering
-   \placeholder{schema: diagramme de Gantt effectif -- mise en place du projet (13--15 oct.), représentations figées et premières expériences (15--17 oct.), conformations 3D (18--21 oct.), perte asymétrique (25 oct.--3 nov.), corrections de l'encodage et dégel (4--6 nov.), suivi des expériences et schémas (16 nov.), validation croisée et protocole d'évaluation (17--24 nov.)}
-   \caption{Planning effectif}
+   \includegraphics[width=\textwidth]{Images/planning_effectif.png}
+   \caption{Planning effectif de la phase~I, reconstitué à partir de l'historique Git et des dates des expériences~; les pointillés marquent les réunions hebdomadaires avec les encadrants}
    \label{fig:PlanningEffectif}
 \end{figure*}
 
-\acompleter{discussion des écarts entre les deux plannings et leçons sur la gestion du projet}
+\paragraph{Bilan.}
+La démarche itérative s'est révélée adaptée à un sujet exploratoire~: les réunions hebdomadaires ont permis de réorienter rapidement le travail, par exemple vers les conformations 3D puis vers la perte asymétrique.
+Elle a toutefois deux limites.
+D'une part, l'erreur d'encodage n'a été détectée qu'au début de novembre~: les expériences 8 à 15, soit près de trois semaines, ont été menées sur des entrées non conformes au pré-entraînement.
+D'autre part, le protocole d'évaluation de référence n'a été fixé qu'à la fin de la phase, ce qui a privé nos comparaisons d'une base fiable.
+Pour la phase~II, nous établirons dès le départ un planning prévisionnel par jalons, ordonné par le tableau~\ref{tab:Organisation}, et nous placerons la vérification des entrées et l'évaluation de référence en tête de chaque nouvelle étape.
 
 %--------------------------------------------------------------------------------
 
 \chapter{Fiches de suivi}
 \label{ann:FichesSuivi}
 
-% Les temps de travail (\tempstravailA pour Tom Daniaud, \tempstravailB pour Florian Petiot)
-% sont à compléter : valeurs à 0 par défaut.
-% Le travail effectué est reconstitué à partir de l'historique Git.
-
-\begin{fichesuivi}{}{12 octobre 2026}
-   \tempstravailA{0}{0}
-   \tempstravailB{0}{0}
-
-   \begin{travaileffectue}
-      \begin{itemize}
-         \item \acompleter{étude préalable et bibliographique antérieure au développement}
-      \end{itemize}
-   \end{travaileffectue}
-
-   \begin{travailnoneffectue}
-   \end{travailnoneffectue}
-
-   \begin{echange}
-      \begin{itemize}
-         \item \acompleter{réunions avec les encadrants}
-      \end{itemize}
-   \end{echange}
-
-   \begin{planification}
-   \end{planification}
-\end{fichesuivi}
+L'avancement était présenté oralement aux encadrants lors de la réunion hebdomadaire du mardi~; les fiches qui suivent ont donc été rédigées a posteriori, à partir de l'historique Git, du journal d'expériences et des réunions.
+Les temps de travail sont des estimations, identiques pour les deux auteurs, qui travaillaient ensemble~: 4~h~30 le mardi et environ 1~h~30 de travail réparti dans la semaine, auxquels s'ajoutent 3~h~30 un week-end sur deux.
+Les entraînements de nuit, qui ne mobilisaient pas les auteurs, ne sont pas comptés.
 
 \begin{fichesuivi}{13 octobre 2026}{17 octobre 2026}
-   \tempstravailA{0}{0}
-   \tempstravailB{0}{0}
+   \tempstravailA{6}{0}
+   \tempstravailB{6}{0}
 
    \begin{travaileffectue}
       \begin{itemize}
+         \item étude du sujet et des travaux de référence (fiches de lecture, annexe~\ref{ann:FichesLecture})~;
          \item mise en place du dépôt, de la configuration et du suivi TensorBoard~;
          \item intégration du jeu GS-LF et calcul des représentations Uni-Mol figées~;
-         \item décodeur de classification, métriques et premières expériences (1 à 7)~;
+         \item décodeur de classification, métriques et expériences 1 à 7~;
          \item analyse des données et pondération des descripteurs~;
          \item création du journal d'expériences.
       \end{itemize}
    \end{travaileffectue}
 
    \begin{travailnoneffectue}
+      \begin{itemize}
+         \item[--] néant.
+      \end{itemize}
    \end{travailnoneffectue}
 
    \begin{echange}
+      \begin{itemize}
+         \item réunion de lancement (13 octobre)~: présentation du sujet, des données et des objectifs de la phase~I.
+      \end{itemize}
    \end{echange}
 
    \begin{planification}
@@ -191,8 +185,8 @@ La figure~\ref{fig:PlanningEffectif} présente le planning effectif, relevé au 
 \end{fichesuivi}
 
 \begin{fichesuivi}{18 octobre 2026}{24 octobre 2026}
-   \tempstravailA{0}{0}
-   \tempstravailB{0}{0}
+   \tempstravailA{9}{30}
+   \tempstravailB{9}{30}
 
    \begin{travaileffectue}
       \begin{itemize}
@@ -205,40 +199,58 @@ La figure~\ref{fig:PlanningEffectif} présente le planning effectif, relevé au 
    \end{travaileffectue}
 
    \begin{travailnoneffectue}
+      \begin{itemize}
+         \item les expériences 9 et 10, fortement ralenties sur GPU Intel Arc, n'ont pu être menées que sur 50 époques.
+      \end{itemize}
    \end{travailnoneffectue}
 
    \begin{echange}
+      \begin{itemize}
+         \item réunion du 20 octobre~: présentation des expériences 1 à 7 et du passage aux conformations 3D.
+      \end{itemize}
    \end{echange}
 
    \begin{planification}
+      \begin{itemize}
+         \item traiter le déséquilibre des descripteurs au niveau de la fonction de perte.
+      \end{itemize}
    \end{planification}
 \end{fichesuivi}
 
 \begin{fichesuivi}{25 octobre 2026}{31 octobre 2026}
-   \tempstravailA{0}{0}
-   \tempstravailB{0}{0}
+   \tempstravailA{6}{0}
+   \tempstravailB{6}{0}
 
    \begin{travaileffectue}
       \begin{itemize}
          \item ajout du F1 micro~;
-         \item réorganisation des pertes et métriques, perte asymétrique~;
+         \item réorganisation des pertes et métriques, pertes focale et asymétrique~;
          \item expérience 14.
       \end{itemize}
    \end{travaileffectue}
 
    \begin{travailnoneffectue}
+      \begin{itemize}
+         \item[--] néant.
+      \end{itemize}
    \end{travailnoneffectue}
 
    \begin{echange}
+      \begin{itemize}
+         \item réunion du 27 octobre~: présentation des expériences 8 à 13 et des premiers résultats de la perte asymétrique.
+      \end{itemize}
    \end{echange}
 
    \begin{planification}
+      \begin{itemize}
+         \item prolonger l'entraînement (expérience longue) et enrichir le décodeur.
+      \end{itemize}
    \end{planification}
 \end{fichesuivi}
 
 \begin{fichesuivi}{1\textsuperscript{er} novembre 2026}{7 novembre 2026}
-   \tempstravailA{0}{0}
-   \tempstravailB{0}{0}
+   \tempstravailA{9}{30}
+   \tempstravailB{9}{30}
 
    \begin{travaileffectue}
       \begin{itemize}
@@ -250,38 +262,56 @@ La figure~\ref{fig:PlanningEffectif} présente le planning effectif, relevé au 
    \end{travaileffectue}
 
    \begin{travailnoneffectue}
+      \begin{itemize}
+         \item[--] néant.
+      \end{itemize}
    \end{travailnoneffectue}
 
    \begin{echange}
+      \begin{itemize}
+         \item réunion du 3 novembre~: présentation de l'expérience 14 et de l'expérience longue (1\,000 époques).
+      \end{itemize}
    \end{echange}
 
    \begin{planification}
+      \begin{itemize}
+         \item analyser le surapprentissage provoqué par le dégel de l'encodeur.
+      \end{itemize}
    \end{planification}
 \end{fichesuivi}
 
 \begin{fichesuivi}{8 novembre 2026}{14 novembre 2026}
-   \tempstravailA{0}{0}
-   \tempstravailB{0}{0}
+   \tempstravailA{6}{0}
+   \tempstravailB{6}{0}
 
    \begin{travaileffectue}
       \begin{itemize}
-         \item \acompleter{travail de la semaine}
+         \item analyse des courbes d'apprentissage des expériences 15 à 17 (surapprentissage après dégel, écart entre AUROC et F1).
       \end{itemize}
    \end{travaileffectue}
 
    \begin{travailnoneffectue}
+      \begin{itemize}
+         \item[--] néant.
+      \end{itemize}
    \end{travailnoneffectue}
 
    \begin{echange}
+      \begin{itemize}
+         \item réunion du 10 novembre~: présentation de la correction de l'encodage et des expériences 16 et 17.
+      \end{itemize}
    \end{echange}
 
    \begin{planification}
+      \begin{itemize}
+         \item fiabiliser l'évaluation (validation croisée) et documenter les expériences.
+      \end{itemize}
    \end{planification}
 \end{fichesuivi}
 
 \begin{fichesuivi}{15 novembre 2026}{21 novembre 2026}
-   \tempstravailA{0}{0}
-   \tempstravailB{0}{0}
+   \tempstravailA{9}{30}
+   \tempstravailB{9}{30}
 
    \begin{travaileffectue}
       \begin{itemize}
@@ -292,23 +322,33 @@ La figure~\ref{fig:PlanningEffectif} présente le planning effectif, relevé au 
    \end{travaileffectue}
 
    \begin{travailnoneffectue}
+      \begin{itemize}
+         \item[--] néant.
+      \end{itemize}
    \end{travailnoneffectue}
 
    \begin{echange}
+      \begin{itemize}
+         \item réunion du 17 novembre~: présentation de la chaîne complète et de la validation croisée.
+      \end{itemize}
    \end{echange}
 
    \begin{planification}
+      \begin{itemize}
+         \item aligner l'évaluation sur le protocole de la littérature et rédiger le rapport.
+      \end{itemize}
    \end{planification}
 \end{fichesuivi}
 
 \begin{fichesuivi}{22 novembre 2026}{24 novembre 2026}
-   \tempstravailA{0}{0}
-   \tempstravailB{0}{0}
+   \tempstravailA{6}{0}
+   \tempstravailB{6}{0}
 
    \begin{travaileffectue}
       \begin{itemize}
          \item étude de \cite{Han-2026} et comparaison avec la littérature~;
          \item découpage de référence et implémentation du protocole d'évaluation~;
+         \item début de l'intégration d'Uni-Mol2 (module de données, modèle, configurations)~;
          \item rédaction du rapport de phase~I.
       \end{itemize}
    \end{travaileffectue}
@@ -321,7 +361,7 @@ La figure~\ref{fig:PlanningEffectif} présente le planning effectif, relevé au 
 
    \begin{echange}
       \begin{itemize}
-         \item pistes pour la phase~II~: modélisation des dépendances entre descripteurs, agrégation de données stéréochimiques.
+         \item réunion du 24 novembre~: bilan de la phase~I et pistes pour la phase~II (modélisation des dépendances entre descripteurs, agrégation de données stéréochimiques).
       \end{itemize}
    \end{echange}
 
@@ -353,4 +393,13 @@ La figure~\ref{fig:AutoEvaluationTravailIntermediaire} énumère les points à c
    \label{fig:AutoEvaluationTravailIntermediaire}
 \end{figure*}
 
-\acompleter{commentaire des points de satisfaction et d'insatisfaction}
+\paragraph{Points de satisfaction.}
+La chaîne de traitement est complète et fonctionnelle, des molécules jusqu'aux descripteurs prédits, et le code fonctionne sur trois types de matériel.
+Le F1 macro de validation a presque doublé au cours de la phase, et la correction de l'encodage, identifiée par une lecture attentive du code d'Uni-Mol, a apporté l'un des gains les plus nets.
+Le suivi systématique des dix-sept expériences rend nos résultats traçables et reproductibles.
+
+\paragraph{Points d'insatisfaction.}
+Le protocole d'évaluation de référence n'a pas été exécuté~: nos résultats, mesurés sur la validation, ne sont pas encore comparables à ceux de la littérature.
+Plusieurs paramètres ont parfois été modifiés simultanément, ce qui empêche d'attribuer certains gains.
+Enfin, l'erreur d'encodage aurait dû être détectée plus tôt par une vérification des entrées dès l'intégration de l'encodeur.
+Ces trois points structurent les priorités de la phase~II (section~\ref{sec:TravailRestant}).
