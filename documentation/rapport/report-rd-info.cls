@@ -580,10 +580,10 @@
 
 \newcommand{\maketitleinstitutions}
    {% Institutions
-   \ifx\@institution\@empty
+   \ifx\@theme\@empty
       \relax
    \else
-      \ifx\@theme\@empty
+      \ifx\@institution\@empty
          \textcolor{red}{Institution manquante alors que le th\`eme est fourni / \emph{Missing institution with given theme}}
       \else
          \maketitlelarge
