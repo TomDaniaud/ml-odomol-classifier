@@ -43,7 +43,7 @@ Chaque expérience est ainsi décrite par un unique fichier de configuration, qu
    \label{tab:Outils}
 \end{table}
 
-Les expériences ont été exécutées sur deux types de machines~: un ordinateur Apple à puce M (accélération MPS) et un poste Windows équipé d'un GPU Intel Arc (accélération XPU)~; \acompleter{modèles exacts des machines et mémoire}.
+Les expériences ont été exécutées sur deux machines~: un MacBook Air à puce Apple M2 (accélération MPS) et un ordinateur portable Windows équipé d'un GPU intégré Intel Arc 140V avec 16~Go de mémoire partagée (accélération XPU).
 
 %--------------------------------------------------------------------------------
 
@@ -313,7 +313,35 @@ Le code isole ces adaptations dans un module dédié, afin de fonctionner indiff
 
 \paragraph{Coût de calcul.}
 L'encodage à la volée et l'augmentation empêchent de précalculer les représentations, et le dégel de couches impose de rétropropager à travers l'encodeur.
-La durée des expériences (\acompleter{durées mesurées par époque et par expérience}) a limité leur nombre et interdit, à ce stade, une recherche systématique d'hyperparamètres.
+Le tableau~\ref{tab:Durees} donne les durées mesurées.
+Avec des représentations précalculées, une époque dure moins d'une seconde~; avec l'encodage à la volée, elle dure 40 à 53~secondes, soit environ cinquante fois plus, et une expérience complète prend d'une demi-heure à plusieurs heures.
+Ces durées ont limité le nombre d'expériences et interdit, à ce stade, une recherche systématique d'hyperparamètres.
+
+\begin{table}[tbp]
+   \centering
+   \begin{adjustbox}{max width=\linewidth}
+   \begin{tabular}{|l|l|c|c|}
+      \hline
+      Régime & Expériences & Durée / époque & Durée / expérience \\
+      \hline
+      \hline
+      Représentations figées & 1 à 7 (98 à 300 ép.) & 0,85~s & 1~min~44 à 5~min~05 \\
+      \hline
+      \multirow{5}{*}{\shortstack[l]{Encodage à la volée,\\augmentation, dégel}} & 8, 11 à 13, 16 (24 à 79 ép.) & 40 à 53~s & 21 à 53~min \\
+      \cline{2-4}
+       & 17 (120 ép.) & 42~s & 1~h~23 \\
+      \cline{2-4}
+       & 14 (300 ép.) & 47~s & 3~h~52 \\
+      \cline{2-4}
+       & 15 (1\,000 ép.) & 42~s & 11~h~34 \\
+      \cline{2-4}
+       & 9 et 10 (50 ép., ralenties) & 2~min à 4~min~26 & 3~h~02 à 3~h~45 \\
+      \hline
+   \end{tabular}
+   \end{adjustbox}
+   \caption{Durées mesurées des expériences (médiane par époque)}
+   \label{tab:Durees}
+\end{table}
 
 %--------------------------------------------------------------------------------
 
@@ -420,7 +448,7 @@ Les figures~\ref{fig:CourbesF1} et~\ref{fig:CourbesPerte} montrent les courbes d
       \multicolumn{5}{|l|}{\emph{Encodage corrigé}} \\
       \hline
       16 & Corrections de l'encodage, ASL réglée & 0,313 & 0,313 & 0,864 \\
-      17 & Augmentation et dégel des 2 dernières couches & \textbf{0,354} & \textbf{0,354} & \textbf{0,872} \\
+      17 & Augmentation et dégel des 2 dernières couches & \textbf{0,354} & \textbf{0,354} & \textbf{0,871} \\
       \hline
    \end{tabular}
    \end{adjustbox}
@@ -431,9 +459,9 @@ Les figures~\ref{fig:CourbesF1} et~\ref{fig:CourbesPerte} montrent les courbes d
 Pour les deux dernières expériences, les métriques complémentaires sont les suivantes~:
 \begin{itemize}
    \item expérience 16~: F1 macro avec seuils par descripteur de 0,374, F1 micro de 0,459~;
-   \item expérience 17~: F1 macro avec seuils par descripteur de 0,400, F1 micro de 0,481.
+   \item expérience 17~: F1 macro avec seuils par descripteur de 0,398, F1 micro de 0,481.
 \end{itemize}
-Dans l'expérience 17, la meilleure AUROC (0,872) est atteinte à la 22\textsuperscript{e} époque et le meilleur F1 (0,354) à la 58\textsuperscript{e}~; la perte de validation est minimale dès la 15\textsuperscript{e} époque, puis remonte.
+Dans l'expérience 17, la meilleure AUROC (0,871) est atteinte à la 22\textsuperscript{e} époque et le meilleur F1 (0,354) à la 58\textsuperscript{e}~; la perte de validation est minimale dès la 15\textsuperscript{e} époque, puis remonte.
 
 \begin{figure}[tbp]
    \centering
@@ -459,7 +487,7 @@ Dans l'expérience 17, la meilleure AUROC (0,872) est atteinte à la 22\textsupe
 \subsection{Protocole d'évaluation de référence}
 
 Le protocole d'évaluation de la section~\ref{sec:Formalisation} est implémenté et testé sur des découpages réduits, mais n'a pas encore été exécuté sur le jeu complet.
-Le tableau~\ref{tab:Benchmark} est prévu pour accueillir ses résultats, à côté de ceux de la littérature.
+En attendant, le tableau~\ref{tab:Benchmark} place les résultats de l'expérience~17 à côté de ceux de la littérature, à titre indicatif~: ils sont mesurés sur notre validation, et non selon le protocole (section~\ref{sec:Analyse}).
 
 \begin{table}[tbp]
    \centering
@@ -473,11 +501,11 @@ Le tableau~\ref{tab:Benchmark} est prévu pour accueillir ses résultats, à cô
       \hline
       Uni-Mol2 ajusté \cite{Han-2026} & 0,899 & 0,408 & 0,399 & 0,429 & 0,429 \\
       \hline
-      Notre modèle (Uni-Mol v1) & \multicolumn{5}{c|}{\acompleter{résultats et IC 95~\% du protocole}} \\
+      Notre modèle (Uni-Mol v1, exp.~17)\textsuperscript{*} & 0,871 & -- & 0,398 & -- & -- \\
       \hline
    \end{tabular}
    \end{adjustbox}
-   \caption{Comparaison sur le test de GS-LF selon le protocole de \cite{Han-2026}}
+   \caption{Comparaison avec la littérature (macro). Les modèles de référence sont évalués sur le test de GS-LF selon le protocole de \cite{Han-2026}~; \textsuperscript{*}~notre modèle est évalué sur la validation, avec des seuils par descripteur choisis sur ces mêmes données}
    \label{tab:Benchmark}
 \end{table}
 
@@ -505,7 +533,7 @@ La perte asymétrique apporte le gain le plus net de cette phase~: l'AUROC passe
 \paragraph{Encodage corrigé (expériences 16 et 17).}
 La correction de l'encodage, combinée à un réglage de la perte asymétrique, porte le F1 à 0,313 en 66 époques, contre 0,288 en 800 époques auparavant.
 Ces deux changements ayant été faits ensemble, leurs effets respectifs ne peuvent pas être séparés~; la rapidité de convergence suggère toutefois que l'encodage incorrect pénalisait fortement les expériences précédentes.
-Avec l'encodeur gelé, le F1 plafonne~: c'est le dégel des deux dernières couches, avec l'augmentation, qui le porte à 0,354 et l'AUROC à 0,872.
+Avec l'encodeur gelé, le F1 plafonne~: c'est le dégel des deux dernières couches, avec l'augmentation, qui le porte à 0,354 et l'AUROC à 0,871.
 En contrepartie, les 6,3 millions de paramètres dégelés provoquent un surapprentissage précoce~: la perte de validation remonte après la 15\textsuperscript{e} époque, alors que le F1 continue de progresser jusqu'à la 58\textsuperscript{e}.
 
 \subsection{Comparaison avec la littérature}
@@ -515,7 +543,7 @@ La comparaison n'est cependant pas valide en l'état, pour quatre raisons~:
 \begin{enumerate}
    \item nos métriques sont mesurées sur la validation, qui sert aussi à choisir l'époque, et non sur un test tenu à l'écart~;
    \item nous rapportons la meilleure valeur au fil des époques, ce qui est optimiste~;
-   \item le F1 avec seuils par descripteur (0,400) est encore plus optimiste, les seuils étant choisis sur les données mêmes où il est mesuré~; dans le protocole de référence, ils sont choisis sur les prédictions hors pli puis appliqués au test~;
+   \item le F1 avec seuils par descripteur (0,398) est encore plus optimiste, les seuils étant choisis sur les données mêmes où il est mesuré~; dans le protocole de référence, ils sont choisis sur les prédictions hors pli puis appliqués au test~;
    \item les modèles de référence sont des ensembles (50 modèles pour Uni-Mol2), un unique découpage ne permet pas d'estimer l'incertitude, et notre validation (environ 1\,000 molécules) n'est pas celle de leur test.
 \end{enumerate}
 
@@ -534,7 +562,7 @@ Les expériences 8 à 15 ont été menées avec un encodage incorrect, et leurs 
 \section{Travail restant et organisation de la suite}
 \label{sec:TravailRestant}
 
-La chaîne développée est fonctionnelle et a presque doublé le F1 macro de validation, de 0,205 à 0,354, pour une AUROC de 0,872.
+La chaîne développée est fonctionnelle et a presque doublé le F1 macro de validation, de 0,205 à 0,354, pour une AUROC de 0,871.
 Les choix les plus déterminants ont été le traitement du déséquilibre, la conformité de l'encodage des entrées à celui du pré-entraînement et l'ajustement fin des dernières couches de l'encodeur.
 Ces résultats ne sont cependant pas encore comparables à la littérature, et plusieurs objectifs du sujet restent à atteindre.
 Cette section décrit le travail restant et la façon dont nous l'organisons.
@@ -551,10 +579,10 @@ C'est le prérequis de toute la suite~: tant que nos mesures ne suivent pas le p
 \subsection{Passer à Uni-Mol2}
 
 Le sujet désigne Uni-Mol2 comme modèle cible, et \cite{Han-2026} montre qu'il atteint l'état de l'art sur GS-LF.
-Le passage se fera en cinq étapes~:
+Son intégration a commencé à la fin de la phase~I~; elle comporte cinq étapes, dont les deux premières sont réalisées~:
 \begin{enumerate}
-   \item \textbf{Charger le modèle}~: la bibliothèque \texttt{unimol\_\allowbreak tools} propose Uni-Mol2 en plusieurs tailles~; nous commencerons par la plus petite (84~millions de paramètres), comme \cite{Han-2026}.
-   \item \textbf{Adapter l'encodage}~: Uni-Mol2 attend, en plus des atomes et des distances, des caractéristiques d'atomes (degré, propriétés atomiques) et de paires (type de liaison, plus court chemin dans le graphe), calculées avec RDKit~; le module de données devra les produire, et la dimension d'entrée du décodeur devra suivre celle de la nouvelle représentation.
+   \item \textbf{Charger le modèle} (réalisé)~: la bibliothèque \texttt{unimol\_\allowbreak tools} propose Uni-Mol2 en plusieurs tailles~; nous utilisons la plus petite (84~millions de paramètres), comme \cite{Han-2026}, avec la même tête de classification et le dégel des deux dernières couches.
+   \item \textbf{Adapter l'encodage} (réalisé)~: Uni-Mol2 attend, en plus des atomes et des distances, des caractéristiques d'atomes (degré, propriétés atomiques) et de paires (type de liaison, plus court chemin dans le graphe), calculées avec RDKit~; un module de données dédié les produit à partir des mêmes conformations, et des configurations sont prêtes pour un entraînement simple et pour la validation croisée.
    \item \textbf{Vérifier l'encodage}~: compte tenu de notre expérience avec Uni-Mol, nous comparerons, sur quelques molécules dont le linalol, les tenseurs produits par notre module à ceux de la préparation officielle, avant tout entraînement.
    \item \textbf{Adapter les ressources}~: le modèle étant presque deux fois plus grand, la taille des lots, l'accumulation de gradient et la durée des entraînements devront être réajustées.
    \item \textbf{Évaluer} avec exactement le même protocole, pour mesurer le gain dû au seul changement de modèle.
@@ -609,29 +637,29 @@ Il faudra aussi imposer cette configuration lors de la génération des conforma
 Le tableau~\ref{tab:Organisation} ordonne ces tâches selon leurs dépendances.
 L'évaluation selon le protocole conditionne toutes les autres~; le passage à Uni-Mol2 et l'explication des prédictions peuvent ensuite être menés en parallèle, l'explication pouvant commencer sur le modèle actuel.
 La modélisation des dépendances et l'agrégation de données sont des ouvertures de recherche, à engager une fois les deux premiers objectifs atteints.
-Le planning prévisionnel de la phase~II figure en annexe~\ref{ann:Planification}.
+Le planning prévisionnel de la phase~II sera établi à partir de ce tableau~; le déroulement de la phase~I et le bilan que nous en tirons figurent en annexe~\ref{ann:Planification}.
 
 \begin{table*}[tbp]
    \centering
    \begin{adjustbox}{max width=\textwidth}
-   \begin{tabular}{|c|l|l|c|c|c|}
+   \begin{tabular}{|c|l|l|c|}
       \hline
-      N\textsuperscript{o} & Tâche & Prérequis & Priorité & Responsable & Échéance \\
+      N\textsuperscript{o} & Tâche & Prérequis & Priorité \\
       \hline
       \hline
-      1 & Exécuter le protocole d'évaluation & -- & haute & \acompleter{nom} & \acompleter{date} \\
+      1 & Exécuter le protocole d'évaluation & -- & haute \\
       \hline
-      2 & Maîtriser le surapprentissage, revérifier les ablations & 1 & haute & \acompleter{nom} & \acompleter{date} \\
+      2 & Maîtriser le surapprentissage, revérifier les ablations & 1 & haute \\
       \hline
-      3 & Passer à Uni-Mol2 (encodage, vérification, évaluation) & 1 & haute & \acompleter{nom} & \acompleter{date} \\
+      3 & Passer à Uni-Mol2 (vérification, entraînement, évaluation) & 1 & haute \\
       \hline
-      4 & Expliquer les prédictions (attention, gradients, occultation) & 1 & haute & \acompleter{nom} & \acompleter{date} \\
+      4 & Expliquer les prédictions (attention, gradients, occultation) & 1 & haute \\
       \hline
-      5 & Contraindre les descripteurs ($\mathbf{W}_2 = \mathbf{E} \mathbf{P}$) & 1 & moyenne & \acompleter{nom} & \acompleter{date} \\
+      5 & Contraindre les descripteurs ($\mathbf{W}_2 = \mathbf{E} \mathbf{P}$) & 1 & moyenne \\
       \hline
-      6 & Agréger des données stéréochimiques & 3, 5 & basse & \acompleter{nom} & \acompleter{date} \\
+      6 & Agréger des données stéréochimiques & 3, 5 & basse \\
       \hline
-      7 & Compléter l'état de l'art (GraphNOSE, double graphe) & -- & moyenne & \acompleter{nom} & \acompleter{date} \\
+      7 & Compléter l'état de l'art (GraphNOSE, double graphe) & -- & moyenne \\
       \hline
    \end{tabular}
    \end{adjustbox}

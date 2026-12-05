@@ -12,7 +12,7 @@ Nous avons étudié l'apport d'un transformeur de graphes 3D pré-entraîné, Un
 L'étude bibliographique a situé ce choix par rapport aux GNN de référence, POM et OpenPOM, limités par la myopie de la propagation de messages et l'absence de géométrie, et nous a fait découvrir un travail récent appliquant Uni-Mol2 à la même tâche, dont nous avons repris le protocole d'évaluation.
 
 Nous avons développé une chaîne d'apprentissage complète~: génération de conformations 3D, encodage au format Uni-Mol, augmentation géométrique, décodeur MLP, perte asymétrique et dégel partiel de l'encodeur.
-Dix-sept expériences ont porté le F1 macro de validation de 0,205 à 0,354 et l'AUROC macro à 0,872.
+Dix-sept expériences ont porté le F1 macro de validation de 0,205 à 0,354 et l'AUROC macro à 0,871.
 Ces valeurs sont du même ordre que celles des modèles de référence (F1 de 0,375 pour OpenPOM, 0,399 pour Uni-Mol2 ajusté), mais ne leur sont pas encore comparables~: elles sont mesurées sur la validation, sans test tenu à l'écart.
 Le protocole de référence, implémenté en fin de phase, permettra cette comparaison.
 
@@ -35,12 +35,16 @@ La pondération des positifs, puis la perte asymétrique, ont apporté des gains
 Ces leviers agissent à des niveaux différents (apprentissage, décision) et se combinent.
 
 \paragraph{Peu de données, beaucoup de paramètres.}
-Le dégel de l'encodeur améliore les performances mais provoque un surapprentissage rapide~: sur 4\,000 molécules, chaque million de paramètres libérés doit être justifié.
+Le dégel de l'encodeur améliore les performances mais provoque un surapprentissage rapide~: sur environ 4\,000 molécules d'entraînement, chaque million de paramètres libérés doit être justifié.
 
 \paragraph{Sur le plan de l'organisation.}
 Le suivi systématique des expériences (configuration, courbes et commentaire pour chacune) a rendu ce rapport possible et permet de revenir sur des conclusions antérieures.
 À l'inverse, modifier plusieurs paramètres à la fois a empêché d'attribuer certains gains.
-\acompleter{enseignements personnels de chaque auteur}
+Travailler à deux sur des machines différentes nous a imposé un code portable, versionné et des expériences reproductibles, décrites par leur seule configuration.
+
+\paragraph{Sur le plan personnel.}
+Ce projet nous a fait découvrir un domaine nouveau pour nous~: il a fallu acquérir les notions de chimie nécessaires (conformations, champs de force, stéréochimie) pour comprendre ce que reçoit réellement le modèle.
+Nous avons appris à lire le code source d'un modèle pré-entraîné plutôt que de s'en tenir à sa documentation, à confronter nos résultats à ceux de la littérature avant de les interpréter, et à remettre en cause des conclusions établies lorsque de nouveaux éléments les contredisaient.
 
 %--------------------------------------------------------------------------------
 
