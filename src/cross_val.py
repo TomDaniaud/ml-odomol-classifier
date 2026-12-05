@@ -36,7 +36,7 @@ from torchmetrics.classification import MultilabelAUROC
 os.environ["HYDRA_FULL_ERROR"] = "1"
 rootutils.setup_root(__file__, indicator="pyproject.toml", pythonpath=True)
 
-from src.models.benchmark_metrics import evaluate  # noqa: E402
+from src.models.benchmark_metrics import evaluate, label_thresholds  # noqa: E402
 from src.models.metrics import OptimalMultiLabelF1  # noqa: E402
 from src.utils.hardware import get_hardware_strategy  # noqa: E402
 from src.utils.resolvers import register_resolvers  # noqa: E402
@@ -191,6 +191,8 @@ def main(cfg: DictConfig) -> None:
     fold_targets_dict: dict[int, torch.Tensor] = {}
     fold_val_indices: dict[int, np.ndarray] = {}
     fold_test_probs: list[torch.Tensor] = []
+    test_source_indices: list[int] = []
+    label_names: list[str] = []
 
     for fold_idx in range(num_folds):
         log.info("=" * 80)
@@ -298,6 +300,9 @@ def main(cfg: DictConfig) -> None:
         if getattr(datamodule, "data_test", None) is not None:
             test_probs_k, test_targets = collect_fold_predictions(model, datamodule, infer_device, split="test")
             fold_test_probs.append(test_probs_k)
+            if not test_source_indices:
+                test_source_indices = [int(m["source_index"]) for m in datamodule.data_test.molecules]
+                label_names = list(getattr(datamodule.data_test, "label_names", []))
 
         del trainer, model, datamodule
         release_accelerator_memory()
@@ -397,6 +402,19 @@ def main(cfg: DictConfig) -> None:
     # Ensemble = moyenne des 5 modèles de pli ; seuils par label appris sur les prédictions OOF.
     if fold_test_probs:
         test_probs = torch.stack(fold_test_probs).mean(dim=0)
+        pr_thresholds = label_thresholds(all_oof_probs.numpy(), all_oof_targets.numpy())
+        test_payload = {
+            "test_probs": test_probs,
+            "fold_test_probs": fold_test_probs,
+            "test_targets": test_targets,
+            "test_source_indices": test_source_indices,
+            "label_names": label_names,
+            "label_thresholds": torch.from_numpy(pr_thresholds).to(torch.float32),
+        }
+        test_pred_path = base_output_dir / "test_predictions.pt"
+        torch.save(test_payload, test_pred_path)
+        log.info(f"Prédictions test et seuils par descripteur sauvegardés dans : {test_pred_path}")
+
         result = evaluate(all_oof_probs.numpy(), all_oof_targets.numpy(), test_probs.numpy(), test_targets.numpy())
         for name, (value, low, high) in result.items():
             log.info(f"test/{name} = {value:.4f}  [IC 95 % : {low:.4f} – {high:.4f}]")

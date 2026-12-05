@@ -163,6 +163,17 @@
                 bookmarksopen=true,%
                 bookmarksopenlevel=1]{hyperref}
 \RequirePackage{enumerate}
+% Compatibilité ascendante avec babel-french récent sur noyau LaTeX2e < 2024-06-01
+\providecommand{\IfClassLoadedT}[2]{\@ifclassloaded{#1}{#2}{}}
+\providecommand{\IfClassLoadedF}[2]{\@ifclassloaded{#1}{}{#2}}
+\providecommand{\IfClassLoadedTF}[3]{\@ifclassloaded{#1}{#2}{#3}}
+\providecommand{\IfPackageLoadedT}[2]{\@ifpackageloaded{#1}{#2}{}}
+\providecommand{\IfPackageLoadedF}[2]{\@ifpackageloaded{#1}{}{#2}}
+\providecommand{\IfPackageLoadedTF}[3]{\@ifpackageloaded{#1}{#2}{#3}}
+\providecommand{\IfDocumentMetadataT}[1]{}
+\providecommand{\IfDocumentMetadataF}[1]{#1}
+\providecommand{\IfDocumentMetadataTF}[2]{#2}
+
 \ifenglish
    \RequirePackage[english]{babel}
 \else
@@ -861,9 +872,9 @@
 \let\@categories\@empty
 
 
-\def\cleardoublepage{\clearpage\thispagestyle{empty}%
+\def\cleardoublepage{\clearpage\if@twoside\thispagestyle{empty}%
   \ifodd\c@page\else
-    \hbox{}\newpage\thispagestyle{empty}\if@twocolumn\hbox{}\newpage\fi\fi}
+    \hbox{}\newpage\thispagestyle{empty}\if@twocolumn\hbox{}\newpage\fi\fi\fi}
 
 % Redefinition de l'en-tete d'un chapitre.
 \def\@makechapterhead#1{%
