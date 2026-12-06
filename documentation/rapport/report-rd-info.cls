@@ -597,7 +597,7 @@
       \ifthenelse{\equal{\@institution}{LS2N}}
          {% then
          \maketitlelarge
-         \textsc{Laboratoire des sciences du num\'eriques de Nantes}%
+         \textsc{Laboratoire des sciences du num\'erique de Nantes}%
          \par
          }
       {% elsif
